@@ -1,0 +1,136 @@
+"""OpenDART 응답을 Financials로 조립한다. 값이 없으면 0이 아니라 None."""
+import re
+from datetime import date
+
+from .models import Financials, YearData
+
+ANNUAL, HALF, Q3 = "11011", "11012", "11014"
+STATEMENTS = "fnlttSinglAcntAll"
+BS, PL, CF = ("BS",), ("IS", "CIS"), ("CF",)
+
+# 필드: (표, account_id 후보, 계정명 후보). 앞에 있는 후보가 우선.
+ACCOUNTS = {
+    "assets": (BS, ("ifrs-full_Assets",), ("자산총계",)),
+    "liabilities": (BS, ("ifrs-full_Liabilities",), ("부채총계",)),
+    "equity": (BS, ("ifrs-full_Equity",), ("자본총계",)),
+    "equity_controlling": (BS, ("ifrs-full_EquityAttributableToOwnersOfParent",),
+                           ("지배기업의소유주에게귀속되는자본", "지배기업소유주지분")),
+    "capital_stock": (BS, ("ifrs-full_IssuedCapital",), ("자본금",)),
+    "current_assets": (BS, ("ifrs-full_CurrentAssets",), ("유동자산",)),
+    "current_liabilities": (BS, ("ifrs-full_CurrentLiabilities",), ("유동부채",)),
+    "noncurrent_liabilities": (BS, ("ifrs-full_NoncurrentLiabilities",), ("비유동부채",)),
+    "retained_earnings": (BS, ("ifrs-full_RetainedEarnings",), ("이익잉여금", "이익잉여금(결손금)", "결손금")),
+    "receivables": (BS, ("ifrs-full_CurrentTradeReceivables", "dart_ShortTermTradeReceivable",
+                         "ifrs-full_TradeAndOtherCurrentReceivables"), ("매출채권", "매출채권및기타채권")),
+    "revenue": (PL, ("ifrs-full_Revenue",), ("매출액", "수익(매출액)", "영업수익")),
+    "cogs": (PL, ("ifrs-full_CostOfSales",), ("매출원가",)),
+    "operating_income": (PL, ("dart_OperatingIncomeLoss",), ("영업이익", "영업이익(손실)")),
+    # 이자비용이 없으면 금융비용(더 큰 값)으로 대신해 보수적으로 본다
+    "interest_expense": (PL + CF, ("ifrs-full_InterestExpense", "ifrs-full_FinanceCosts"),
+                         ("이자비용", "금융비용", "금융원가")),
+    "pretax_income_continuing": (PL, ("ifrs-full_ProfitLossBeforeTax",),
+                                 ("법인세비용차감전순이익", "법인세비용차감전순이익(손실)")),
+    "net_income_controlling": (PL, ("ifrs-full_ProfitLossAttributableToOwnersOfParent",
+                                    "ifrs-full_ProfitLoss"), ("당기순이익", "당기순이익(손실)")),
+    "operating_cash_flow": (CF, ("ifrs-full_CashFlowsFromUsedInOperatingActivities",),
+                            ("영업활동현금흐름", "영업활동으로인한현금흐름")),
+}
+
+
+def parse_amount(s: str | None) -> int | None:
+    text = (s or "").replace(",", "").strip()
+    if text.startswith("(") and text.endswith(")"):
+        text = "-" + text[1:-1]
+    return int(text) if re.fullmatch(r"-?\d+", text) else None
+
+
+def _date(s: str | None) -> date | None:
+    digits = re.sub(r"\D", "", s or "")
+    if len(digits) != 8:
+        return None
+    try:
+        return date(int(digits[:4]), int(digits[4:6]), int(digits[6:]))
+    except ValueError:
+        return None
+
+
+def _find(rows: list[dict], field: str) -> dict | None:
+    tables, ids, names = ACCOUNTS[field]
+    rows = [r for r in rows if r.get("sj_div") in tables]
+    for key, wanted in (("account_id", ids), ("account_nm", names)):
+        for w in wanted:
+            for r in rows:
+                if re.sub(r"\s", "", r.get(key) or "") == w:
+                    return r
+    return None
+
+
+def _values(rows: list[dict], field: str, column: str = "thstrm_amount") -> int | None:
+    r = _find(rows, field)
+    return parse_amount(r.get(column)) if r else None
+
+
+def _year(rows: list[dict], year: int, column: str) -> YearData:
+    values = {field: _values(rows, field, column) for field in ACCOUNTS}
+    if values["equity_controlling"] is None:  # 별도재무제표에는 지배지분이 없다
+        values["equity_controlling"] = values["equity"]
+    return YearData(year=year, **values)
+
+
+def load_financials(dart, corp_code: str, as_of: date) -> Financials:
+    def statements(year, report, fs):
+        rows = dart.get(STATEMENTS, corp_code=corp_code, bsns_year=year, reprt_code=report, fs_div=fs)
+        filed = _date(rows[0]["rcept_no"][:8]) if rows else None
+        return rows if filed and filed <= as_of else []
+
+    def consolidated(year, report):
+        rows = statements(year, report, "CFS")
+        return (rows, "CFS") if rows else (statements(year, report, "OFS"), "OFS")
+
+    # 비12월 결산은 사업연도가 as_of의 해일 수 있다
+    for year in (as_of.year, as_of.year - 1, as_of.year - 2):
+        rows, fs = consolidated(year, ANNUAL)
+        if rows:
+            break
+    else:
+        return Financials(corp_code=corp_code, years=[])
+
+    columns = ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount")
+    years = [_year(rows, year - i, c) for i, c in enumerate(columns)]
+    older = statements(year - 2, ANNUAL, fs)
+    if older:
+        years.append(_year(older, year - 3, "frmtrm_amount"))
+
+    separate = rows if fs == "OFS" else statements(year, ANNUAL, "OFS")
+    q3 = statements(year, Q3, fs)
+    half = statements(year + 1, HALF, fs)
+
+    def side(endpoint):
+        return dart.get(endpoint, corp_code=corp_code, bsns_year=year, reprt_code=ANNUAL)
+
+    audit = side("accnutAdtorNmNdAdtOpinion")
+    current = [r for r in audit if "당기" in (r.get("bsns_year") or "")] or audit[:1]
+    opinions = [o for r in current if (o := (r.get("adt_opinion") or "").strip()) not in ("", "-")]
+    bad = [o for o in opinions if not o.startswith("적정")]
+    shares = next((r for r in side("stockTotqySttus") if (r.get("se") or "").strip() == "합계"), {})
+    issued = parse_amount(shares.get("istc_totqy"))
+    half_year = _year(half, year + 1, "thstrm_amount") if half else None
+
+    return Financials(
+        corp_code=corp_code,
+        years=years,
+        separate_operating_income=[_values(separate, "operating_income", c) for c in columns],
+        revenue_9m=_values(q3, "revenue", "thstrm_add_amount"),
+        half_equity=half_year.equity_controlling if half_year else None,
+        half_capital_stock=half_year.capital_stock if half_year else None,
+        audit_opinion=(bad or opinions or [None])[0],
+        going_concern=any("계속기업" in (r.get("emphs_matter") or "") for r in current),
+        rights_issue_dates=sorted(d for r in side("irdsSttus")
+                                  if "유상증자" in (r.get("isu_dcrs_stle") or "")
+                                  and (d := _date(r.get("isu_dcrs_de"))) and d <= as_of),
+        owner_change_dates=sorted(d for r in side("hyslrChgSttus")
+                                  if (d := _date(r.get("change_on"))) and d <= as_of),
+        issued_shares=issued,
+        treasury_shares=(parse_amount(shares.get("tesstk_co")) or 0) if issued else None,
+        filed_on=_date(rows[0]["rcept_no"][:8]),
+    )

@@ -1,0 +1,104 @@
+from datetime import date
+
+import pytest
+
+from investment.financials import load_financials, parse_amount
+
+
+def row(account_id, amounts, sj="BS", rcept="20260315000001", name="", add=None):
+    a = list(amounts) + [""] * (3 - len(amounts))
+    r = {"account_id": account_id, "account_nm": name, "sj_div": sj, "rcept_no": rcept,
+         "thstrm_amount": a[0], "frmtrm_amount": a[1], "bfefrmtrm_amount": a[2]}
+    if add is not None:
+        r["thstrm_add_amount"] = add
+    return r
+
+
+class FakeDart:
+    def __init__(self, data):
+        self.data = data  # (endpoint, year, reprt_code, fs_div) -> rows
+
+    def get(self, endpoint, **p):
+        return self.data.get((endpoint, p.get("bsns_year"), p.get("reprt_code"), p.get("fs_div")), [])
+
+
+FS = "fnlttSinglAcntAll"
+
+
+def annual(year, fs, rows):
+    return {(FS, year, "11011", fs): rows}
+
+
+@pytest.mark.parametrize("text,value", [
+    ("1,234", 1234), ("(1,234)", -1234), ("-1234", -1234), ("0", 0),
+    ("", None), ("-", None), (None, None)])
+def test_parse_amount(text, value):
+    assert parse_amount(text) == value
+
+
+def test_years_newest_first_and_filed_on():
+    d = FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["30", "20", "10"])])
+                 | annual(2023, "CFS", [row("ifrs-full_Assets", ["10", "5", "1"])]))
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert [(y.year, y.assets) for y in f.years] == [(2025, 30), (2024, 20), (2023, 10), (2022, 5)]
+    assert f.filed_on == date(2026, 3, 15)
+
+
+def test_cfs_falls_back_to_ofs():
+    d = FakeDart(annual(2025, "OFS", [row("ifrs-full_Assets", ["7"]),
+                                      row("ifrs-full_Equity", ["4"]),
+                                      row("dart_OperatingIncomeLoss", ["1", "-2", "3"], sj="IS")]))
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert f.years[0].assets == 7 and f.years[0].equity_controlling == 4
+    assert f.separate_operating_income == [1, -2, 3]
+
+
+def test_account_name_fallback_and_sce_ignored():
+    d = FakeDart(annual(2025, "CFS", [
+        row("ifrs-full_Equity", ["999"], sj="SCE"),
+        row("ifrs-full_Equity", ["50"]),
+        row("-표준계정코드 미사용-", ["80"], sj="IS", name="매 출 액")]))
+    y = load_financials(d, "c", date(2026, 12, 26)).years[0]
+    assert y.equity == 50 and y.revenue == 80
+
+
+def test_missing_account_is_none():
+    d = FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["7"])]))
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert f.years[0].revenue is None and f.audit_opinion is None and f.issued_shares is None
+
+
+def test_no_report_gives_empty_years():
+    assert load_financials(FakeDart({}), "c", date(2026, 12, 26)).years == []
+
+
+def test_report_filed_after_as_of_is_ignored():
+    d = FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["2"], rcept="20260620000001")])
+                 | annual(2024, "CFS", [row("ifrs-full_Assets", ["1"], rcept="20250620000001")]))
+    f = load_financials(d, "c", date(2026, 6, 1))
+    assert f.years[0].year == 2024 and f.filed_on == date(2025, 6, 20)
+
+
+def test_side_reports():
+    d = FakeDart(
+        annual(2025, "CFS", [row("ifrs-full_Revenue", ["100"], sj="CIS")])
+        | {(FS, 2025, "11014", "CFS"): [row("ifrs-full_Revenue", ["20"], sj="CIS", add="60")],
+           (FS, 2026, "11012", "CFS"): [row("ifrs-full_Equity", ["-1"], rcept="20260814000001"),
+                                        row("ifrs-full_IssuedCapital", ["9"], rcept="20260814000001")],
+           ("accnutAdtorNmNdAdtOpinion", 2025, "11011", None): [
+               {"bsns_year": "제10기(당기)", "adt_opinion": "적정의견", "emphs_matter": "계속기업 관련 불확실성"},
+               {"bsns_year": "제9기(전기)", "adt_opinion": "의견거절", "emphs_matter": "-"}],
+           ("irdsSttus", 2025, "11011", None): [
+               {"isu_dcrs_de": "2024.03.05", "isu_dcrs_stle": "유상증자(제3자배정)"},
+               {"isu_dcrs_de": "2024.04.05", "isu_dcrs_stle": "무상증자"}],
+           ("hyslrChgSttus", 2025, "11011", None): [{"change_on": "2025-01-02"}, {"change_on": "-"}],
+           ("stockTotqySttus", 2025, "11011", None): [
+               {"se": "보통주", "istc_totqy": "90", "tesstk_co": "1"},
+               {"se": "합계", "istc_totqy": "1,000", "tesstk_co": "-"}]})
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert f.revenue_9m == 60
+    assert (f.half_equity, f.half_capital_stock) == (-1, 9)
+    assert f.audit_opinion == "적정의견" and f.going_concern
+    assert f.rights_issue_dates == [date(2024, 3, 5)]
+    assert f.owner_change_dates == [date(2025, 1, 2)]
+    assert (f.issued_shares, f.treasury_shares) == (1000, 0)
