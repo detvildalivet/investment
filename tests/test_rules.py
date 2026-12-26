@@ -122,3 +122,8 @@ def test_reasons_carry_figures():
     assert "95.0%" in describe_signal("cogs_high", fin({"cogs": 760 * EOK}))
     for signal in DEFAULT_PENALTIES:
         assert describe_signal(signal, GOOD) != signal
+
+
+def test_foreign_currency_is_unavailable():
+    status, reasons = disqualify(fin(currency="USD"), "KOSPI")
+    assert status == "unavailable" and "USD" in reasons[0]

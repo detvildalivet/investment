@@ -142,3 +142,18 @@ def test_no_request_before_2015():
     d = Recording(annual(2016, "CFS", [row("ifrs-full_Assets", ["1"], rcept="20170330000001")]))
     load_financials(d, "c", date(2017, 3, 30))
     assert min(d.years) >= 2015
+
+
+def test_interest_paid_preferred_over_finance_costs():
+    d = FakeDart(annual(2025, "CFS", [
+        row("ifrs-full_FinanceCosts", ["117"], sj="IS"),
+        row("ifrs-full_InterestPaidClassifiedAsOperatingActivities", ["-4"], sj="CF")]))
+    assert load_financials(d, "c", date(2026, 12, 26)).years[0].interest_expense == 4
+
+
+def test_foreign_currency_filer_is_marked():
+    krw = row("ifrs-full_Assets", ["1"])
+    d = FakeDart(annual(2025, "CFS", [{**krw, "currency": "USD"}]))
+    assert load_financials(d, "c", date(2026, 12, 26)).currency == "USD"
+    d = FakeDart(annual(2025, "CFS", [{**krw, "currency": "KRW"}]))
+    assert load_financials(d, "c", date(2026, 12, 26)).currency == "KRW"

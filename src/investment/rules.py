@@ -26,6 +26,8 @@ def disqualify(f: Financials, market: str,
                market_cap: int | None = None) -> tuple[str, list[str]] | None:
     if not f.years:
         return "unavailable", ["사업보고서 없음"]
+    if f.currency != "KRW":  # 원화 시총·기준과 비교할 수 없다
+        return "unavailable", [f"재무제표 통화가 {f.currency}"]
     y = f.years[0]
     reasons = []
 

@@ -52,6 +52,7 @@ class Financials:
     treasury_shares: int | None = None
     issued_shares: int | None = None
     filed_on: date | None = None
+    currency: str = "KRW"
 
 
 @dataclass(frozen=True)

@@ -26,9 +26,11 @@ ACCOUNTS = {
     "revenue": (PL, ("ifrs-full_Revenue",), ("매출액", "수익(매출액)", "영업수익")),
     "cogs": (PL, ("ifrs-full_CostOfSales",), ("매출원가",)),
     "operating_income": (PL, ("dart_OperatingIncomeLoss",), ("영업이익", "영업이익(손실)")),
-    # 이자비용이 없으면 금융비용(더 큰 값)으로 대신해 보수적으로 본다
-    "interest_expense": (PL + CF, ("ifrs-full_InterestExpense", "ifrs-full_FinanceCosts"),
-                         ("이자비용", "금융비용", "금융원가")),
+    # 이자비용 계정이 없으면 현금흐름표의 이자 지급액. 금융비용은 환손실이 섞여 마지막에 쓴다
+    "interest_expense": (PL + CF, ("ifrs-full_InterestExpense",
+                                   "ifrs-full_InterestPaidClassifiedAsOperatingActivities",
+                                   "ifrs-full_FinanceCosts"),
+                         ("이자비용", "이자의지급", "이자지급", "금융비용", "금융원가")),
     "pretax_income_continuing": (PL, ("ifrs-full_ProfitLossBeforeTax",),
                                  ("법인세비용차감전순이익", "법인세비용차감전순이익(손실)")),
     "net_income_controlling": (PL, ("ifrs-full_ProfitLossAttributableToOwnersOfParent",
@@ -75,6 +77,8 @@ def _year(rows: list[dict], year: int, column: str) -> YearData:
     values = {field: _values(rows, field, column) for field in ACCOUNTS}
     if values["equity_controlling"] is None:  # 별도재무제표에는 지배지분이 없다
         values["equity_controlling"] = values["equity"]
+    if values["interest_expense"] is not None:  # 지급액은 음수로 적기도 한다
+        values["interest_expense"] = abs(values["interest_expense"])
     return YearData(year=year, **values)
 
 
@@ -153,4 +157,5 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
         issued_shares=issued,
         treasury_shares=(parse_amount(shares.get("tesstk_co")) or 0) if issued else None,
         filed_on=_date(rows[0]["rcept_no"][:8]),
+        currency=rows[0].get("currency") or "KRW",
     )
