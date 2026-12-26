@@ -16,7 +16,8 @@ ACCOUNTS = {
     "equity": (BS, ("ifrs-full_Equity",), ("자본총계",)),
     "equity_controlling": (BS, ("ifrs-full_EquityAttributableToOwnersOfParent",),
                            ("지배기업의소유주에게귀속되는자본", "지배기업소유주지분")),
-    "capital_stock": (BS, ("ifrs-full_IssuedCapital",), ("자본금",)),
+    "capital_stock": (BS, ("ifrs-full_IssuedCapital", "dart_IssuedCapitalOfCommonStock",
+                           "ifrs-full_IssuedCapitalOrdinaryShares"), ("자본금", "보통주자본금", "자본금,보통주")),
     "current_assets": (BS, ("ifrs-full_CurrentAssets",), ("유동자산",)),
     "current_liabilities": (BS, ("ifrs-full_CurrentLiabilities",), ("유동부채",)),
     "noncurrent_liabilities": (BS, ("ifrs-full_NoncurrentLiabilities",), ("비유동부채",)),
@@ -100,6 +101,24 @@ def _owner_changes(rows: list[dict], as_of: date) -> list[date]:
     return sorted(set(found))
 
 
+def _opinions(rows: list[dict]) -> list[str]:
+    return [o for r in rows if (o := (r.get("adt_opinion") or "").strip()) not in ("", "-")]
+
+
+def _later_audit(dart, corp_code: str, year: int) -> list[dict]:
+    """사업보고서의 당기 의견이 비어 있으면 다음 해 보고서의 '전기' 행에서 읽는다.
+
+    의견 자체는 사업보고서 접수 때 공개된 사실이라 검증에서도 미래 정보로 보지 않는다.
+    """
+    for report in (Q3, HALF, "11013", ANNUAL):
+        rows = dart.get("accnutAdtorNmNdAdtOpinion", corp_code=corp_code,
+                        bsns_year=year + 1, reprt_code=report)
+        previous = [r for r in rows if "전기" in (b := r.get("bsns_year") or "") and "전전" not in b]
+        if _opinions(previous):
+            return previous
+    return []
+
+
 def load_financials(dart, corp_code: str, as_of: date) -> Financials:
     def statements(year, report, fs):
         rows = dart.get(STATEMENTS, corp_code=corp_code, bsns_year=year, reprt_code=report, fs_div=fs)
@@ -135,7 +154,9 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
 
     audit = side("accnutAdtorNmNdAdtOpinion")
     current = [r for r in audit if "당기" in (r.get("bsns_year") or "")] or audit[:1]
-    opinions = [o for r in current if (o := (r.get("adt_opinion") or "").strip()) not in ("", "-")]
+    if not _opinions(current):
+        current = _later_audit(dart, corp_code, year) or current
+    opinions = _opinions(current)
     bad = [o for o in opinions if not o.startswith("적정")]
     shares = next((r for r in side("stockTotqySttus") if (r.get("se") or "").strip() == "합계"), {})
     issued = parse_amount(shares.get("istc_totqy"))

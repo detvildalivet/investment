@@ -106,3 +106,10 @@ def test_any_collection_failure_marks_run_incomplete(monkeypatch):
     got = run(monkeypatch, [stock("000010"), stock("000020")], {"1": DartError("x"), "2": fin()})
     assert not pipeline.is_complete(got)
     assert pipeline.is_complete([r for r in got if r.status == "scored"])
+
+
+def test_financial_holding_without_revenue_skipped(monkeypatch):
+    holding = Financials("c", [YearData(2025, assets=1)], audit_opinion="적정")
+    got = run(monkeypatch, [stock("000010"), stock("000020")], {"1": holding, "2": fin()},
+              FakeDart({"1": "64992"}))
+    assert [r.code for r in got] == ["000020"]

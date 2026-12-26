@@ -10,7 +10,7 @@ from .prices import download_master, parse_master, preferred_market_cap
 from .rates import bbb_minus_rate
 from .rules import disqualify
 from .score import score
-from .universe import is_candidate, is_financial, sector_of
+from .universe import HOLDING_COMPANY, is_candidate, is_financial, sector_of
 
 LIMIT_REASON = "DART 일일 한도"
 FAILED_PREFIX = "수집 실패"
@@ -60,6 +60,10 @@ def run(dart, stocks: list[Stock], rate: float, as_of: date) -> list[Result]:
             continue
         except (DartError, KeyError, ValueError) as e:
             skip(stock, "unavailable", [f"{FAILED_PREFIX}: {e}"])
+            continue
+        latest = fin.years[0] if fin.years else None
+        # 금융지주는 지주회사 업종코드지만 재무제표에 매출액·유동자산이 없다
+        if induty == HOLDING_COMPANY and latest and latest.revenue is None and latest.current_assets is None:
             continue
         verdict = disqualify(fin, stock.market, stock.market_cap)
         if verdict:

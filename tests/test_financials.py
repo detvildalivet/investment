@@ -157,3 +157,20 @@ def test_foreign_currency_filer_is_marked():
     assert load_financials(d, "c", date(2026, 12, 26)).currency == "USD"
     d = FakeDart(annual(2025, "CFS", [{**krw, "currency": "KRW"}]))
     assert load_financials(d, "c", date(2026, 12, 26)).currency == "KRW"
+
+
+def test_blank_audit_opinion_taken_from_later_report():
+    ep = "accnutAdtorNmNdAdtOpinion"
+    d = FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["1"])])
+                 | {(ep, 2025, "11011", None): [{"bsns_year": "-", "adtor": "-"}],
+                    (ep, 2026, "11014", None): [
+                        {"bsns_year": "제59기\n(당분기)", "adtor": "x"},
+                        {"bsns_year": "제58기\n(전기)", "adt_opinion": "한정", "emphs_matter": "계속기업 불확실성"},
+                        {"bsns_year": "제57기\n(전전기)", "adt_opinion": "의견거절"}]})
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert f.audit_opinion == "한정" and f.going_concern
+
+
+def test_capital_stock_from_common_share_account():
+    d = FakeDart(annual(2025, "CFS", [row("dart_IssuedCapitalOfCommonStock", ["7"])]))
+    assert load_financials(d, "c", date(2026, 12, 26)).years[0].capital_stock == 7
