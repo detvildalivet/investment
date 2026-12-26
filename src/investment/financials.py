@@ -148,6 +148,7 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
     separate = rows if fs == "OFS" else statements(year, ANNUAL, "OFS")
     q3 = statements(year, Q3, fs)
     half = statements(year + 1, HALF, fs)
+    interim = statements(year + 1, Q3, fs) or half or statements(year + 1, "11013", fs)
 
     def side(endpoint):
         return dart.get(endpoint, corp_code=corp_code, bsns_year=year, reprt_code=ANNUAL)
@@ -179,4 +180,5 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
         treasury_shares=(parse_amount(shares.get("tesstk_co")) or 0) if issued else None,
         filed_on=_date(rows[0]["rcept_no"][:8]),
         currency=rows[0].get("currency") or "KRW",
+        latest=_year(interim, year + 1, "thstrm_amount") if interim else None,
     )

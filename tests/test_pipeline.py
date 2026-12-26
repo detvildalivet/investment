@@ -34,6 +34,9 @@ class FakeDart:
     def get(self, endpoint, corp_code):
         return {"induty_code": self.induty.get(corp_code, "264")}
 
+    def get_pages(self, endpoint, corp_code, **params):
+        return [] if corp_code == "1" else [{"report_nm": "사업보고서"}]
+
 
 def run(monkeypatch, stocks, outcomes, dart=None):
     def load(_dart, corp, as_of):
@@ -113,3 +116,10 @@ def test_financial_holding_without_revenue_skipped(monkeypatch):
     got = run(monkeypatch, [stock("000010"), stock("000020")], {"1": holding, "2": fin()},
               FakeDart({"1": "64992"}))
     assert [r.code for r in got] == ["000020"]
+
+
+def test_company_without_any_annual_report_is_marked_new_listing(monkeypatch):
+    empty = Financials("c", [])
+    got = run(monkeypatch, [stock("000010"), stock("000020")], {"1": empty, "2": empty})
+    assert {r.code: r.reasons for r in got} == {
+        "000010": [pipeline.NEW_LISTING], "000020": ["사업보고서 없음"]}

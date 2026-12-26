@@ -88,7 +88,7 @@ def srim_value(f: Financials, rate: float, w: float = 0.8) -> float | None:
     roe = roe_expected(roe_series(f))
     if roe is None:
         return None
-    book = f.years[0].equity_controlling
+    book = f.current.equity_controlling
     return book + book * (roe - rate) * w / (1 + rate - w)
 
 
@@ -123,21 +123,21 @@ def _compare_cap(c: Candidate) -> float | None:
 
 
 def _metrics(c: Candidate) -> dict[str, float | None]:
-    y = c.fin.years[0]
+    y, now = c.fin.years[0], c.fin.current
     roes = roe_series(c.fin)
     coverage = _div(y.operating_income, y.interest_expense)
     if y.interest_expense == 0 and (y.operating_income or 0) > 0:
         coverage = float("inf")
     cap = _compare_cap(c)
     return {
-        "z": z_score(y),
-        "debt": _div(y.liabilities, y.equity),
-        "current": _div(y.current_assets, y.current_liabilities),
+        "z": z_score(now),
+        "debt": _div(now.liabilities, now.equity),
+        "current": _div(now.current_assets, now.current_liabilities),
         "coverage": coverage,
         "roe_mean": fmean(roes) if roes else None,
         "roe_std": pstdev(roes) if len(roes) > 1 else None,
         "cash": _div(y.operating_cash_flow, y.operating_income),
-        "pbr": _div(cap, y.equity_controlling),
+        "pbr": _div(cap, now.equity_controlling),
         "per": _div(cap, y.net_income_controlling),
     }
 

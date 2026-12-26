@@ -31,11 +31,12 @@ def disqualify(f: Financials, market: str,
     y = f.years[0]
     reasons = []
 
-    equity = y.equity_controlling
-    if any(v is not None and v <= 0 for v in (equity, y.equity)):
+    now = f.current
+    equity = now.equity_controlling
+    if any(v is not None and v <= 0 for v in (equity, now.equity)):
         reasons.append("자본총계가 0 이하")
-    elif y.capital_stock and equity is not None and (y.capital_stock - equity) / y.capital_stock >= 0.5:
-        reasons.append(f"자본잠식률 {(y.capital_stock - equity) / y.capital_stock:.1%} (50% 이상)")
+    elif now.capital_stock and equity is not None and (now.capital_stock - equity) / now.capital_stock >= 0.5:
+        reasons.append(f"자본잠식률 {(now.capital_stock - equity) / now.capital_stock:.1%} (50% 이상)")
     if f.half_equity is not None and f.half_equity <= 0:
         reasons.append("반기 완전자본잠식")
     if market == "KOSDAQ":
@@ -79,7 +80,7 @@ def describe_signal(signal: str, f: Financials) -> str:
         "op_loss_3y": f"별도 영업손실 3년 연속 ({', '.join(map(eok, f.separate_operating_income))})",
         "profit_negative_cfo": f"순이익 {eok(y.net_income_controlling)}인데 영업현금흐름 {eok(y.operating_cash_flow)}",
         "going_concern": "감사보고서에 계속기업 불확실성",
-        "current_ratio_low": f"유동비율 {pct(y.current_assets, y.current_liabilities)} (100% 미만)",
+        "current_ratio_low": f"유동비율 {pct(f.current.current_assets, f.current.current_liabilities)} (100% 미만)",
         "rights_issues": f"최근 3년 유상증자 2회 이상 ({', '.join(map(str, f.rights_issue_dates))})",
         "owner_changes": f"최근 3년 최대주주 변동 2회 이상 ({', '.join(map(str, f.owner_change_dates))})",
         "receivables_up": f"매출 {eok(prev.revenue)}→{eok(y.revenue)} 감소, 매출채권 {eok(prev.receivables)}→{eok(y.receivables)} 증가",
@@ -108,8 +109,9 @@ def warning_signals(f: Financials, as_of: date) -> list[str]:
     add("profit_negative_cfo", known(y.net_income_controlling, y.operating_cash_flow)
         and y.net_income_controlling > 0 and y.operating_cash_flow < 0)
     add("going_concern", f.going_concern)
-    add("current_ratio_low", known(y.current_assets, y.current_liabilities)
-        and y.current_assets < y.current_liabilities)
+    now = f.current
+    add("current_ratio_low", known(now.current_assets, now.current_liabilities)
+        and now.current_assets < now.current_liabilities)
     add("rights_issues", sum(d >= since for d in f.rights_issue_dates) >= 2)
     add("owner_changes", sum(d >= since for d in f.owner_change_dates) >= 2)
     add("receivables_up", prev and known(y.revenue, prev.revenue, y.receivables, prev.receivables)

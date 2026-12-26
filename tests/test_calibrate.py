@@ -163,3 +163,9 @@ def test_historical_cap_uses_current_shares_with_adjusted_price(monkeypatch):
     monkeypatch.setattr(calibrate, "disqualify", lambda *a: None)
     rows, _ = calibrate.collect(Dart(), NH(), TODAY)
     assert [r.stock.market_cap for r in rows] == [50000, 50000]
+
+
+@pytest.mark.parametrize("today,last", [
+    (date(2026, 12, 26), 2023), (date(2027, 3, 31), 2023), (date(2027, 4, 1), 2024)])
+def test_checked_years_grow_once_two_years_have_passed(today, last):
+    assert calibrate.study_years(today) == list(range(2016, last + 1))

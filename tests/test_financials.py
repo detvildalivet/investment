@@ -174,3 +174,25 @@ def test_blank_audit_opinion_taken_from_later_report():
 def test_capital_stock_from_common_share_account():
     d = FakeDart(annual(2025, "CFS", [row("dart_IssuedCapitalOfCommonStock", ["7"])]))
     assert load_financials(d, "c", date(2026, 12, 26)).years[0].capital_stock == 7
+
+
+def bs(amount, **kw):
+    ids = ("Assets", "Liabilities", "Equity")
+    return [row(f"ifrs-full_{i}", [amount], **kw) for i in ids]
+
+
+def test_latest_quarter_balance_replaces_balance_items_only():
+    d = FakeDart(annual(2025, "CFS", bs("10") + [row("ifrs-full_Revenue", ["100"], sj="IS")])
+                 | {(FS, 2026, "11014", "CFS"): bs("20", rcept="20261116000001"),
+                    (FS, 2026, "11012", "CFS"): bs("15", rcept="20260814000001")})
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert (f.current.assets, f.current.revenue, f.years[0].assets) == (20, 100, 10)
+    # 3분기 접수 전이면 반기, 그것도 전이면 연간
+    assert load_financials(d, "c", date(2026, 9, 1)).current.assets == 15
+    assert load_financials(d, "c", date(2026, 5, 1)).current.assets == 10
+
+
+def test_incomplete_quarter_balance_is_not_mixed_in():
+    d = FakeDart(annual(2025, "CFS", bs("10"))
+                 | {(FS, 2026, "11014", "CFS"): [row("ifrs-full_Assets", ["20"], rcept="20261116000001")]})
+    assert load_financials(d, "c", date(2026, 12, 26)).current.assets == 10

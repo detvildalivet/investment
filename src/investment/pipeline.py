@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from .dart import Dart, DartError, DartLimitError
-from .financials import load_financials
+from .financials import FIRST_YEAR, load_financials
 from .models import Candidate, Result, Stock
 from .prices import download_master, parse_master, preferred_market_cap
 from .rates import bbb_minus_rate
@@ -14,6 +14,7 @@ from .universe import HOLDING_COMPANY, is_candidate, is_financial, sector_of
 
 LIMIT_REASON = "DART 일일 한도"
 FAILED_PREFIX = "수집 실패"
+NEW_LISTING = "신규 상장: 첫 사업보고서 전"
 
 
 def is_complete(results: list[Result]) -> bool:
@@ -54,6 +55,10 @@ def run(dart, stocks: list[Stock], rate: float, as_of: date) -> list[Result]:
             if is_financial(induty):
                 continue
             fin = load_financials(dart, corp, as_of)
+            # 상장 전 연도는 감사보고서뿐이라 재무 API에 없다
+            new_listing = not fin.years and not dart.get_pages(
+                "list", corp_code=corp, bgn_de=f"{FIRST_YEAR}0101", end_de=f"{as_of:%Y%m%d}",
+                pblntf_detail_ty="A001")
         except DartLimitError:
             limited = True
             skip(stock, "unavailable", [LIMIT_REASON])
@@ -66,7 +71,9 @@ def run(dart, stocks: list[Stock], rate: float, as_of: date) -> list[Result]:
         if induty == HOLDING_COMPANY and latest and latest.revenue is None and latest.current_assets is None:
             continue
         verdict = disqualify(fin, stock.market, stock.market_cap)
-        if verdict:
+        if new_listing:
+            skip(stock, "unavailable", [NEW_LISTING])
+        elif verdict:
             skip(stock, *verdict)
         elif not induty:
             skip(stock, "unavailable", ["업종코드 없음"])

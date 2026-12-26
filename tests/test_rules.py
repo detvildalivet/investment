@@ -127,3 +127,11 @@ def test_reasons_carry_figures():
 def test_foreign_currency_is_unavailable():
     status, reasons = disqualify(fin(currency="USD"), "KOSPI")
     assert status == "unavailable" and "USD" in reasons[0]
+
+
+def test_latest_balance_decides_impairment_and_current_ratio():
+    bad = replace(Y, year=2026, equity=40 * EOK, equity_controlling=40 * EOK)
+    assert disqualify(fin(latest=bad), "KOSPI")[0] == "excluded"
+    weak = replace(Y, year=2026, current_assets=100 * EOK)
+    assert warning_signals(fin(latest=weak), AS_OF) == ["current_ratio_low"]
+    assert "40.0%" in describe_signal("current_ratio_low", fin(latest=weak))

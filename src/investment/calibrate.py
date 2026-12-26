@@ -22,10 +22,16 @@ from .rules import DEFAULT_PENALTIES, MAX_PENALTY, disqualify, warning_signals
 from .score import Weights, score
 from .universe import is_financial, is_fund, sector_of
 
-TRAIN_YEARS, VALID_YEARS = range(2016, 2022), range(2022, 2024)
+TRAIN_YEARS = range(2016, 2022)  # 그 뒤 연도는 모두 확인 구간
 PRICE_AREAS = ("price_srim", "price_multiples")
 OUTCOMES = ("delisted", "managed", "drop", "any")
 DATA = Path("data")
+
+
+def study_years(today: date) -> list[int]:
+    """결과를 2년 지켜볼 수 있었던 사업연도까지. 보고서는 이듬해 4월 1일 전에 접수된다고 본다."""
+    last = today.year - (3 if today >= date(today.year, 4, 1) else 4)
+    return list(range(TRAIN_YEARS[0], last + 1))
 
 
 @dataclass(frozen=True)
@@ -159,7 +165,7 @@ def _deciles(rows, rates, weights, penalties) -> list[dict]:
 
 def calibrate(rows: list[Row], rates: dict[int, float]) -> dict:
     train = [r for r in rows if r.fin.years[0].year in TRAIN_YEARS]
-    valid = [r for r in rows if r.fin.years[0].year in VALID_YEARS]
+    valid = [r for r in rows if r.fin.years[0].year > TRAIN_YEARS[-1]]
     start = Weights()
     scored = evaluate(train, rates, start, DEFAULT_PENALTIES)
     labels = [r.label["any"] for r in train]
@@ -219,7 +225,7 @@ def report(result: dict, notes: dict[str, int] | None = None) -> str:
 
 def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]:
     """전 종목의 과거 행을 모은다. 응답은 캐시되므로 중단 후 다시 실행하면 이어간다."""
-    years = [*TRAIN_YEARS, *VALID_YEARS]
+    years = study_years(today)
     gone = delistings(requests.Session(), date(years[0], 1, 1), today)
     master = parse_master(download_master(DATA))
     companies = {s.code: (s.name, s.market) for s in master
@@ -302,7 +308,7 @@ def main() -> int:
     nh = NH(os.environ["NHPLUG_APP_KEY"], os.environ["NHPLUG_APP_SECRET"], DATA / "nh.db")
     try:
         rates = {y: bbb_minus_rate(os.environ["ECOS_API_KEY"], date(y + 1, 4, 1))
-                 for y in (*TRAIN_YEARS, *VALID_YEARS)}
+                 for y in study_years(today)}
         rows, notes = collect(dart, nh, today)
     except DartLimitError:
         print("DART 일일 한도에 걸렸습니다. 내일 다시 실행하면 이어서 수집합니다.", file=sys.stderr)

@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 
@@ -37,6 +37,10 @@ class YearData:
     operating_cash_flow: int | None = None
 
 
+BALANCE = ("assets", "liabilities", "equity", "equity_controlling", "capital_stock", "current_assets",
+           "current_liabilities", "noncurrent_liabilities", "retained_earnings", "receivables")
+
+
 @dataclass(frozen=True)
 class Financials:
     corp_code: str
@@ -53,6 +57,17 @@ class Financials:
     issued_shares: int | None = None
     filed_on: date | None = None
     currency: str = "KRW"
+    latest: YearData | None = None  # 연간 보고서 뒤에 나온 분기·반기 보고서
+
+    @property
+    def current(self) -> YearData:
+        """최신 재무상태표를 반영한 값. 손익·현금흐름은 연간 그대로다."""
+        y = self.years[0]
+        # 일부만 새 값이면 시점이 섞이므로 통째로 연간 값을 쓴다
+        if not self.latest or any(getattr(y, k) is not None and getattr(self.latest, k) is None
+                                  for k in BALANCE):
+            return y
+        return replace(y, **{k: getattr(self.latest, k) for k in BALANCE})
 
 
 @dataclass(frozen=True)

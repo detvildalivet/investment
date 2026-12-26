@@ -104,3 +104,12 @@ def test_missing_market_cap_gets_no_price_credit():
     no_cap = candidate("x", fin(150, 150, 150), cap=None)
     [r] = score([no_cap], rate=0.1, as_of=AS_OF)
     assert r.areas["price_srim"] == 0 and r.areas["price_multiples"] == 0
+
+
+def test_latest_balance_used_for_ratios_and_book_value():
+    f = fin(50, 50, 50)
+    later = replace(f, latest=replace(Y, year=2026, liabilities=2000, equity=1000, equity_controlling=2000))
+    item = Candidate(Stock("000010", "가", "KOSPI", 1, 1000, False, False, False, "0"), "26", later, 0)
+    got = score([item], 0.1, AS_OF)[0].metrics
+    assert got["debt"] == 2.0 and got["pbr"] == 0.5
+    assert srim_value(later, 0.1) > srim_value(f, 0.1)
