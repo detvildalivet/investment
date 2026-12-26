@@ -104,3 +104,11 @@ def test_corp_codes_maps_listed_only(tmp_path):
     d, s = dart(tmp_path, Resp(content=buf.getvalue()))
     assert d.corp_codes() == d.corp_codes() == {"005930": "001"}
     assert len(s.calls) == 1
+
+
+def test_no_data_for_old_business_year_never_expires(tmp_path):
+    d, s = dart(tmp_path, Resp({"status": "013", "message": "없음"}))
+    d.get("x", bsns_year=2016)
+    d.db.execute("update cache set at = at - 30*86400")
+    assert d.get("x", bsns_year=2016) == []
+    assert len(s.calls) == 1

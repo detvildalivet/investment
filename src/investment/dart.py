@@ -4,6 +4,7 @@ import json
 import sqlite3
 import time
 import zipfile
+from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -69,7 +70,9 @@ class Dart:
 
     def _data(self, endpoint: str, params: dict) -> dict:
         key = f"{endpoint}?{json.dumps(params, sort_keys=True, default=str)}"
-        hit = self._cached(key)
+        # 2년보다 오래된 사업연도는 이제 새로 접수되지 않는다
+        old = int(params.get("bsns_year") or date.today().year) < date.today().year - 2
+        hit = self._cached(key, keep_no_data=old)
         if hit is not None:
             return hit
         try:
@@ -94,12 +97,12 @@ class Dart:
             raise DartError(f"{path}: {type(e).__name__}") from None
         return r
 
-    def _cached(self, key: str, ttl: float | None = None):
+    def _cached(self, key: str, ttl: float | None = None, keep_no_data: bool = False):
         row = self.db.execute("select v, at from cache where k = ?", (key,)).fetchone()
         if not row:
             return None
         value = json.loads(row[0])
-        if ttl is None and isinstance(value, dict) and value.get("status") == "013":
+        if ttl is None and not keep_no_data and isinstance(value, dict) and value.get("status") == "013":
             ttl = NO_DATA_TTL
         if ttl is not None and time.time() - row[1] > ttl:
             return None

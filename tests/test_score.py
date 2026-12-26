@@ -97,3 +97,9 @@ def test_results_sorted_and_areas_sum():
         assert 0 <= r.score <= 1000 and r.status == "scored"
         assert set(r.areas) == {"safety_z", "safety_ratios", "profit_f", "profit_stability",
                                 "price_srim", "price_multiples"}
+
+
+def test_missing_market_cap_gets_no_price_credit():
+    no_cap = candidate("x", fin(150, 150, 150), cap=None)
+    [r] = score([no_cap], rate=0.1, as_of=AS_OF)
+    assert r.areas["price_srim"] == 0 and r.areas["price_multiples"] == 0

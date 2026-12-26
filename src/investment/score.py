@@ -112,8 +112,10 @@ def percentiles(values: dict[str, float | None], higher_is_better: bool) -> dict
     return out
 
 
-def _compare_cap(c: Candidate) -> float:
-    cap = (c.stock.market_cap or 0) + c.preferred_cap
+def _compare_cap(c: Candidate) -> float | None:
+    if c.stock.market_cap is None:
+        return None
+    cap = c.stock.market_cap + c.preferred_cap
     f = c.fin
     if f.issued_shares and f.treasury_shares is not None:
         cap *= 1 - f.treasury_shares / f.issued_shares
@@ -169,7 +171,8 @@ def score(items: list[Candidate], rate: float, as_of: date, weights: Weights = W
             "safety_ratios": fmean(rank(c, n) for n in ("debt", "current", "coverage")),
             "profit_f": f_score(c.fin) / 9,
             "profit_stability": fmean(rank(c, n) for n in ("roe_mean", "roe_std", "cash")),
-            "price_srim": srim_points(_compare_cap(c), srim_value(c.fin, rate)),
+            "price_srim": 0.0 if (cap := _compare_cap(c)) is None
+            else srim_points(cap, srim_value(c.fin, rate)),
             "price_multiples": fmean(rank(c, n) for n in ("pbr", "per")),
         }
         areas = {name: round(share * asdict(weights)[name], 1) for name, share in areas.items()}
