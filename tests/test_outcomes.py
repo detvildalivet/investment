@@ -64,6 +64,8 @@ def test_managed_designations_quarterly_and_excludes_release():
             return [{"stock_code": "000010", "report_nm": "관리종목지정(자본잠식)", "rcept_dt": "20250105"},
                     {"stock_code": "000020", "report_nm": "관리종목지정해제", "rcept_dt": "20250105"},
                     {"stock_code": "000030", "report_nm": "관리종목지정우려", "rcept_dt": "20250105"},
+                    {"stock_code": "000040", "report_nm": "기타시장안내 (관리종목 지정 사유해소)", "rcept_dt": "20250105"},
+                    {"stock_code": "000050", "report_nm": "관리종목 지정사유 추가 관련 시장조치 미진행", "rcept_dt": "20250105"},
                     {"stock_code": "", "report_nm": "관리종목지정", "rcept_dt": "20250105"}]
 
     got = managed_designations(Dart(), date(2025, 1, 1), date(2025, 7, 15))

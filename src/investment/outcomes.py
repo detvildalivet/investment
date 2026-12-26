@@ -56,7 +56,7 @@ def managed_designations(dart, start: date, end: date) -> list[tuple[str, date]]
         for r in rows:
             name = re.sub(r"\s", "", r.get("report_nm") or "")
             code = (r.get("stock_code") or "").strip()
-            if code and "관리종목지정" in name and "해제" not in name and "우려" not in name:
+            if code and "관리종목지정" in name and not any(w in name for w in ("해제", "해소", "우려", "미진행")):
                 d = r["rcept_dt"]
                 out.append((code, date(int(d[:4]), int(d[4:6]), int(d[6:]))))
         first = following
