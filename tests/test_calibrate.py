@@ -123,7 +123,7 @@ def test_transferred_listing_still_gets_prices(monkeypatch):
     y = YearData(2016, equity_controlling=100)
     monkeypatch.setattr(calibrate, "delistings", lambda *a: [("000010", date(2018, 2, 1), "유가증권시장 상장", "KOSDAQ")])
     monkeypatch.setattr(calibrate, "download_master", lambda d: b"")
-    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 1, 1, False, False, False, "0")])
+    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 100, 50000, False, False, False, "0")])
     monkeypatch.setattr(calibrate, "managed_designations", lambda *a: [])
     monkeypatch.setattr(calibrate, "company_rows", lambda *a: [calibrate.Row(
         Stock("000010", "가", "KOSPI", None, None, False, False, False, "0"), "26",
@@ -157,7 +157,7 @@ def test_historical_cap_uses_current_shares_with_adjusted_price(monkeypatch):
 
     monkeypatch.setattr(calibrate, "delistings", lambda *a: [])
     monkeypatch.setattr(calibrate, "download_master", lambda d: b"")
-    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 1, 1, False, False, False, "0")])
+    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 100, 50000, False, False, False, "0")])
     monkeypatch.setattr(calibrate, "managed_designations", lambda *a: [])
     monkeypatch.setattr(calibrate, "company_rows", history)
     monkeypatch.setattr(calibrate, "disqualify", lambda *a: None)
