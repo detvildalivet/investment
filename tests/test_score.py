@@ -85,7 +85,8 @@ def test_penalty_capped_at_300():
     [r] = score([candidate("1", f)], rate=0.1, as_of=AS_OF, penalties=penalties)
     [clean] = score([candidate("1", replace(f, going_concern=False))], rate=0.1, as_of=AS_OF)
     assert clean.score - r.score == 300
-    assert "going_concern" in r.reasons
+    assert any("계속기업" in reason for reason in r.reasons)
+    assert (r.fiscal_year, r.metrics["debt"]) == (2025, 0.5)
 
 
 def test_results_sorted_and_areas_sum():

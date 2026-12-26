@@ -13,6 +13,8 @@ import requests
 BASE = "https://opendart.fss.or.kr/api"
 NO_DATA_TTL = 7 * 86400  # 013은 접수 전 보고서일 수 있다
 CORP_CODE_TTL = 86400
+ATTEMPTS = 3
+RETRY_WAIT = 1.0
 
 
 class DartError(Exception):
@@ -21,6 +23,10 @@ class DartError(Exception):
 
 class DartLimitError(DartError):
     pass
+
+
+class DartUnavailableError(DartError):
+    """재시도해도 안 된 일시 장애. 다음 실행에서는 될 수 있다."""
 
 
 class Dart:
@@ -75,11 +81,17 @@ class Dart:
         hit = self._cached(key, keep_no_data=old)
         if hit is not None:
             return hit
-        try:
-            data = self._request(f"{endpoint}.json", params).json()
-        except ValueError:
-            raise DartError(f"{endpoint}: JSON이 아닌 응답") from None
-        status = data.get("status")
+        for attempt in range(ATTEMPTS):
+            try:
+                data = self._request(f"{endpoint}.json", params).json()
+            except ValueError:
+                raise DartUnavailableError(f"{endpoint}: JSON이 아닌 응답") from None
+            status = data.get("status")
+            if status not in ("800", "900"):  # 점검, 정의되지 않은 오류
+                break
+            time.sleep(RETRY_WAIT * attempt)
+        else:
+            raise DartUnavailableError(f"{endpoint}: {status} {data.get('message')}")
         if status == "020":
             raise DartLimitError("DART 일일 한도 초과")
         if status not in ("000", "013"):
@@ -88,14 +100,16 @@ class Dart:
         return data
 
     def _request(self, path: str, params: dict):
-        time.sleep(0.1)
-        try:
-            r = self.session.get(f"{BASE}/{path}", params={**params, "crtfc_key": self.key}, timeout=30)
-            r.raise_for_status()
-        except requests.RequestException as e:
-            # 원본 예외의 URL에 키가 있어 연결을 끊는다
-            raise DartError(f"{path}: {type(e).__name__}") from None
-        return r
+        for attempt in range(ATTEMPTS):
+            time.sleep(0.1 + RETRY_WAIT * attempt)
+            try:
+                r = self.session.get(f"{BASE}/{path}", params={**params, "crtfc_key": self.key}, timeout=30)
+                r.raise_for_status()
+                return r
+            except requests.RequestException as e:
+                failure = type(e).__name__
+        # 원본 예외의 URL에 키가 있어 연결하지 않는다
+        raise DartUnavailableError(f"{path}: {failure}") from None
 
     def _cached(self, key: str, ttl: float | None = None, keep_no_data: bool = False):
         row = self.db.execute("select v, at from cache where k = ?", (key,)).fetchone()

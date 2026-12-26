@@ -113,7 +113,7 @@ class Dart:
 
 출처 `https://www.nhplug.com/instruments/m_new_stock.mst`, 구조 정의 `.h` 동일 경로. CP949, 레코드 237바이트.
 바이트 offset/길이: code 0/6, market 6/1(`1` KOSPI, `4` KOSDAQ, 그 외 제외), name 7/41(앞의 `*`·`#` 제거), venture 165/1(`Stock.kind`), under 160/1, stop 161/1, prdy_avls 174/12(억 원 → 원), sltr 189/1. prev_close는 152/7. 구현 전에 `.h`의 offset과 다시 대조한다.
-`kind` 값 `6 8 9 A`는 리츠·ETF·선박·인프라다.
+`kind` 값 `6 8 9 A`는 **코스피에서만** 리츠·ETF·선박·인프라다(코스닥 `A`는 우량기업).
 
 - [ ] **Step 1:** 테스트 (레코드를 바이트로 조립하는 헬퍼 사용):
   - `test_parses_korean_name_and_market_cap`: `"*삼성전자"`, avls `000010657765` → name `"삼성전자"`, market_cap `1_065_776_500_000_000`.
@@ -154,7 +154,7 @@ class Dart:
 
 **Interfaces — Produces:** `is_candidate(stock: Stock, min_cap: int = 100_000_000_000) -> bool`, `is_financial(induty_code: str) -> bool`, `sector_of(induty_code: str) -> str`
 
-- 보통주는 코드 끝 `0`. 이름에 `스팩` 포함, `kind`가 `6 8 9 A`, managed·halted·liquidating, 시총 `None` 또는 미만은 제외.
+- 보통주는 코드 끝 `0`. 이름에 `스팩` 포함, 코스피 종목의 `kind`가 `6 8 9 A`, managed·halted·liquidating, 시총 `None` 또는 미만은 제외.
 - 금융: KSIC 앞 2자리 `64 65 66`. 단 `64992`(지주회사)는 금융이 아니다.
 - 업종: KSIC 앞 2자리. (마스터 업종코드는 상장폐지 종목에 없어 검증과 실행의 기준을 맞추려고 KSIC를 쓴다.)
 

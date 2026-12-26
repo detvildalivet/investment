@@ -5,7 +5,7 @@ from datetime import date
 from statistics import fmean, pstdev
 
 from .models import Candidate, Financials, Result, YearData
-from .rules import DEFAULT_PENALTIES, MAX_PENALTY, warning_signals
+from .rules import DEFAULT_PENALTIES, MAX_PENALTY, describe_signal, warning_signals
 
 MIN_PEERS = 10
 
@@ -179,5 +179,9 @@ def score(items: list[Candidate], rate: float, as_of: date, weights: Weights = W
         signals = warning_signals(c.fin, as_of)
         penalty = min(sum(penalties.get(s, 0) for s in signals), MAX_PENALTY)
         total = round(min(1000, max(0, sum(areas.values()) - penalty)))
-        results.append(Result(c.stock.code, c.stock.name, total, "scored", signals, areas, as_of))
+        results.append(Result(
+            c.stock.code, c.stock.name, total, "scored", [describe_signal(s, c.fin) for s in signals],
+            areas, as_of, c.fin.years[0].year, c.fin.filed_on,
+            {k: round(v, 4) if v is not None and v != float("inf") else v
+             for k, v in metrics[c.stock.code].items()}))
     return sorted(results, key=lambda r: (-r.score, r.code))

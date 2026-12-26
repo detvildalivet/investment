@@ -102,3 +102,43 @@ def test_side_reports():
     assert f.rights_issue_dates == [date(2024, 3, 5)]
     assert f.owner_change_dates == [date(2025, 1, 2)]
     assert (f.issued_shares, f.treasury_shares) == (1000, 0)
+
+
+def side_data(**sides):
+    return FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["1"])])
+                    | {(k, 2025, "11011", None): v for k, v in sides.items()})
+
+
+@pytest.mark.parametrize("audit,expected", [
+    ({"adt_reprt_spcmnt_matter": "계속기업 존속능력에 유의적 의문"}, True),
+    ({"emphs_matter": "계속기업 관련 중요한 불확실성"}, True),
+    ({"emphs_matter": "계속기업 불확실성 해당사항 없음"}, False),
+    ({"emphs_matter": "-", "adt_reprt_spcmnt_matter": "해당사항 없음"}, False)])
+def test_going_concern_reads_both_fields(audit, expected):
+    d = side_data(accnutAdtorNmNdAdtOpinion=[{"bsns_year": "당기", "adt_opinion": "적정", **audit}])
+    assert load_financials(d, "c", date(2026, 12, 26)).going_concern is expected
+
+
+def test_same_day_rights_issue_and_same_owner_counted_once():
+    d = side_data(
+        irdsSttus=[{"isu_dcrs_de": "2024.03.05", "isu_dcrs_stle": "유상증자", "isu_dcrs_stock_knd": k}
+                   for k in ("보통주", "우선주")],
+        hyslrChgSttus=[{"change_on": "2024-01-02", "mxmm_shrholdr_nm": "갑"},
+                       {"change_on": "2025-01-02", "mxmm_shrholdr_nm": "갑"},
+                       {"change_on": "2025-06-02", "mxmm_shrholdr_nm": "을"}])
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert f.rights_issue_dates == [date(2024, 3, 5)]
+    assert f.owner_change_dates == [date(2024, 1, 2), date(2025, 6, 2)]
+
+
+def test_no_request_before_2015():
+    class Recording(FakeDart):
+        years = []
+
+        def get(self, endpoint, **p):
+            self.years.append(p["bsns_year"])
+            return super().get(endpoint, **p)
+
+    d = Recording(annual(2016, "CFS", [row("ifrs-full_Assets", ["1"], rcept="20170330000001")]))
+    load_financials(d, "c", date(2017, 3, 30))
+    assert min(d.years) >= 2015

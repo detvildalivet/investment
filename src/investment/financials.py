@@ -6,6 +6,7 @@ from .models import Financials, YearData
 
 ANNUAL, HALF, Q3 = "11011", "11012", "11014"
 STATEMENTS = "fnlttSinglAcntAll"
+FIRST_YEAR = 2015  # DART 재무제표 API 제공 시작
 BS, PL, CF = ("BS",), ("IS", "CIS"), ("CF",)
 
 # 필드: (표, account_id 후보, 계정명 후보). 앞에 있는 후보가 우선.
@@ -77,6 +78,24 @@ def _year(rows: list[dict], year: int, column: str) -> YearData:
     return YearData(year=year, **values)
 
 
+def _going_concern(row: dict) -> bool:
+    # emphs_matter는 2019-12 이후, 그 전 공시는 adt_reprt_spcmnt_matter를 쓴다
+    texts = (row.get(k) or "" for k in ("emphs_matter", "adt_reprt_spcmnt_matter"))
+    return any("계속기업" in t and not re.search(r"해당\s*(사항)?\s*없", t) for t in texts)
+
+
+def _owner_changes(rows: list[dict], as_of: date) -> list[date]:
+    """최대주주 이름이 바뀐 날만."""
+    found, holder = [], None
+    dated = sorted(((d, (r.get("mxmm_shrholdr_nm") or "").strip()) for r in rows
+                    if (d := _date(r.get("change_on"))) and d <= as_of), key=lambda x: x[0])
+    for day, name in dated:
+        if not name or name != holder:
+            found.append(day)
+        holder = name
+    return sorted(set(found))
+
+
 def load_financials(dart, corp_code: str, as_of: date) -> Financials:
     def statements(year, report, fs):
         rows = dart.get(STATEMENTS, corp_code=corp_code, bsns_year=year, reprt_code=report, fs_div=fs)
@@ -89,6 +108,8 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
 
     # 비12월 결산은 사업연도가 as_of의 해일 수 있다
     for year in (as_of.year, as_of.year - 1, as_of.year - 2):
+        if year < FIRST_YEAR:
+            return Financials(corp_code=corp_code, years=[])
         rows, fs = consolidated(year, ANNUAL)
         if rows:
             break
@@ -97,7 +118,7 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
 
     columns = ("thstrm_amount", "frmtrm_amount", "bfefrmtrm_amount")
     years = [_year(rows, year - i, c) for i, c in enumerate(columns)]
-    older = statements(year - 2, ANNUAL, fs)
+    older = statements(year - 2, ANNUAL, fs) if year - 2 >= FIRST_YEAR else []
     if older:
         years.append(_year(older, year - 3, "frmtrm_amount"))
 
@@ -124,12 +145,11 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
         half_equity=half_year.equity_controlling if half_year else None,
         half_capital_stock=half_year.capital_stock if half_year else None,
         audit_opinion=(bad or opinions or [None])[0],
-        going_concern=any("계속기업" in (r.get("emphs_matter") or "") for r in current),
-        rights_issue_dates=sorted(d for r in side("irdsSttus")
-                                  if "유상증자" in (r.get("isu_dcrs_stle") or "")
-                                  and (d := _date(r.get("isu_dcrs_de"))) and d <= as_of),
-        owner_change_dates=sorted(d for r in side("hyslrChgSttus")
-                                  if (d := _date(r.get("change_on"))) and d <= as_of),
+        going_concern=any(map(_going_concern, current)),
+        rights_issue_dates=sorted({d for r in side("irdsSttus")
+                                   if "유상증자" in (r.get("isu_dcrs_stle") or "")
+                                   and (d := _date(r.get("isu_dcrs_de"))) and d <= as_of}),
+        owner_change_dates=_owner_changes(side("hyslrChgSttus"), as_of),
         issued_shares=issued,
         treasury_shares=(parse_amount(shares.get("tesstk_co")) or 0) if issued else None,
         filed_on=_date(rows[0]["rcept_no"][:8]),

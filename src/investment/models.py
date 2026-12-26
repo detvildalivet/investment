@@ -63,6 +63,9 @@ class Result:
     reasons: list[str]
     areas: dict[str, float]
     as_of: date
+    fiscal_year: int | None = None
+    filed_on: date | None = None
+    metrics: dict[str, float | None] = field(default_factory=dict)  # 점수의 근거 수치
 
 
 @dataclass(frozen=True)

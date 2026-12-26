@@ -25,3 +25,9 @@ def test_financial_by_ksic_except_holding():
 
 def test_sector_is_two_digits():
     assert sector_of("264") == "26"
+
+
+def test_kind_codes_apply_to_kospi_only():
+    # 코스닥의 A는 우량기업, 6은 외국기업이다
+    for kind in ("6", "8", "9", "A"):
+        assert is_candidate(replace(BASE, market="KOSDAQ", kind=kind)), kind

@@ -97,5 +97,12 @@ def test_cli_writes_csv_and_warns_when_incomplete(monkeypatch, tmp_path, capsys)
     assert cli.main(["--top", "1"]) == 0
     out = capsys.readouterr().out
     assert "700" in out and "불완전" in out
+    assert "fiscal_year,filed_on" in (tmp_path / "data" / "scores_2026-12-26.csv").read_text(encoding="utf-8-sig")
     text = (tmp_path / "data" / "scores_2026-12-26.csv").read_text(encoding="utf-8-sig")
     assert "000010,가,700,scored,q4_spike" in text and "000020,나,," in text
+
+
+def test_any_collection_failure_marks_run_incomplete(monkeypatch):
+    got = run(monkeypatch, [stock("000010"), stock("000020")], {"1": DartError("x"), "2": fin()})
+    assert not pipeline.is_complete(got)
+    assert pipeline.is_complete([r for r in got if r.status == "scored"])

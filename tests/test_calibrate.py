@@ -55,7 +55,9 @@ TODAY = date(2026, 12, 26)
 def test_label_union_and_window():
     assert label(FILED, [date(2021, 1, 1)], [], None, TODAY) == {
         "delisted": True, "managed": False, "drop": False, "any": True}
-    assert label(FILED, [date(2022, 6, 1)], [], None, TODAY)["any"] is False
+    # 2년 뒤 상장폐지, 주가를 모르면 정상으로 치지 않는다
+    assert label(FILED, [date(2022, 6, 1)], [], None, TODAY) is None
+    assert label(FILED, [date(2022, 6, 1)], [], False, TODAY)["any"] is False
     assert label(FILED, [], [], True, TODAY)["any"] is True
     # 2년이 안 지났고 아직 사건이 없으면 판단하지 않는다
     assert label(date(2025, 3, 30), [], [], False, TODAY) is None
@@ -78,6 +80,7 @@ def test_rows_use_only_information_known_at_filing(monkeypatch):
     monkeypatch.setattr(calibrate, "load_financials", load)
     got = calibrate.company_rows(Dart(), "000010", "가", "KOSPI", "c1", [2016, 2017])
     assert [r.fin.filed_on for r in got] == [date(2017, 3, 30)]  # 같은 사업연도는 한 번만
+    assert len([2016, 2017]) - len(got) == 1
     assert date(2017, 3, 30) in seen and got[0].sector == "26"
 
 
@@ -98,7 +101,37 @@ def test_keeps_start_values_when_validation_gets_worse():
     assert result["adopted"] is False
     assert result["weights"] == Weights() and result["penalties"] == DEFAULT_PENALTIES
     assert result["fitted_penalties"]["going_concern"] > 0
-    assert "going_concern" in calibrate.report(result)
+    text = calibrate.report(result)
+    assert "going_concern" in text
+    assert "확인 기간 10분위: 시작값" in text and "확인 기간 10분위: 조정값" in text
+    for key in ("deciles_before", "deciles_after"):
+        assert sum(d["n"] for d in result[key]) == 6  # 확인 기간 행만
+
+
+def test_transferred_listing_still_gets_prices(monkeypatch):
+    fetched = []
+
+    class NH:
+        def daily_prices(self, code, start, end):
+            fetched.append(code)
+            return []
+
+    class Dart:
+        def corp_codes(self):
+            return {"000010": "c"}
+
+    y = YearData(2016, equity_controlling=100)
+    monkeypatch.setattr(calibrate, "delistings", lambda *a: [("000010", date(2018, 2, 1), "유가증권시장 상장", "KOSDAQ")])
+    monkeypatch.setattr(calibrate, "download_master", lambda d: b"")
+    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 1, 1, False, False, False, "0")])
+    monkeypatch.setattr(calibrate, "managed_designations", lambda *a: [])
+    monkeypatch.setattr(calibrate, "company_rows", lambda *a: [calibrate.Row(
+        Stock("000010", "가", "KOSPI", None, None, False, False, False, "0"), "26",
+        Financials("c", [y], filed_on=date(2017, 3, 30)), None)])
+    monkeypatch.setattr(calibrate, "disqualify", lambda *a: None)
+    rows, notes = calibrate.collect(Dart(), NH(), TODAY)
+    assert fetched == ["000010"] and rows == []
+    assert notes["결과를 알 수 없는 행"] == 1
 
 
 def test_rows_without_price_are_not_penalized_for_it():

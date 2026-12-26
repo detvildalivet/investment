@@ -13,6 +13,13 @@ from .score import score
 from .universe import is_candidate, is_financial, sector_of
 
 LIMIT_REASON = "DART 일일 한도"
+FAILED_PREFIX = "수집 실패"
+
+
+def is_complete(results: list[Result]) -> bool:
+    """False면 일부 종목을 수집하지 못해 업종 내 비교가 불완전하다. 매매 판단에 쓰지 말 것."""
+    return not any(reason == LIMIT_REASON or reason.startswith(FAILED_PREFIX)
+                   for r in results for reason in r.reasons)
 
 
 def score_universe(as_of: date | None = None, data_dir: Path = Path("data")) -> list[Result]:
@@ -52,7 +59,7 @@ def run(dart, stocks: list[Stock], rate: float, as_of: date) -> list[Result]:
             skip(stock, "unavailable", [LIMIT_REASON])
             continue
         except (DartError, KeyError, ValueError) as e:
-            skip(stock, "unavailable", [f"수집 실패: {e}"])
+            skip(stock, "unavailable", [f"{FAILED_PREFIX}: {e}"])
             continue
         verdict = disqualify(fin, stock.market, stock.market_cap)
         if verdict:

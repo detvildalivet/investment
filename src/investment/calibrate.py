@@ -11,7 +11,7 @@ from statistics import fmean
 
 import requests
 
-from .dart import Dart, DartError, DartLimitError
+from .dart import Dart, DartError, DartLimitError, DartUnavailableError
 from .financials import load_financials
 from .models import Candidate, Financials, Stock
 from .nh import NH, NHError
@@ -20,7 +20,7 @@ from .prices import download_master, parse_master
 from .rates import RateError, bbb_minus_rate
 from .rules import DEFAULT_PENALTIES, MAX_PENALTY, disqualify, warning_signals
 from .score import Weights, score
-from .universe import EXCLUDED_KINDS, is_financial, sector_of
+from .universe import is_financial, is_fund, sector_of
 
 TRAIN_YEARS, VALID_YEARS = range(2016, 2022), range(2022, 2024)
 PRICE_AREAS = ("price_srim", "price_multiples")
@@ -86,7 +86,8 @@ def label(filed_on: date, delisted: list[date], managed: list[date], drop: bool 
         "drop": bool(drop),
     }
     got["any"] = any(got.values())
-    return got if got["any"] or horizon <= today else None
+    # 2년이 지났어도 주가를 모르면 급락 여부를 알 수 없으므로 정상으로 치지 않는다
+    return got if got["any"] or (horizon <= today and drop is not None) else None
 
 
 def company_rows(dart, code: str, name: str, market: str, corp: str, years) -> list[Row]:
@@ -144,6 +145,18 @@ def _total_auc(rows, rates, weights, penalties, outcome="any") -> float | None:
     return auc([-s["total"] for s in scored], [r.label[outcome] for r in rows])
 
 
+def _deciles(rows, rates, weights, penalties) -> list[dict]:
+    scored = evaluate(rows, rates, weights, penalties)
+    ordered = sorted(range(len(rows)), key=lambda i: scored[i]["total"])
+    out = []
+    for d in range(10):
+        part = ordered[len(ordered) * d // 10:len(ordered) * (d + 1) // 10]
+        if part:
+            out.append({o: fmean(rows[i].label[o] for i in part) for o in OUTCOMES} | {
+                "n": len(part), "low": scored[part[0]]["total"], "high": scored[part[-1]]["total"]})
+    return out
+
+
 def calibrate(rows: list[Row], rates: dict[int, float]) -> dict:
     train = [r for r in rows if r.fin.years[0].year in TRAIN_YEARS]
     valid = [r for r in rows if r.fin.years[0].year in VALID_YEARS]
@@ -157,18 +170,12 @@ def calibrate(rows: list[Row], rates: dict[int, float]) -> dict:
     adopted = before is not None and after is not None and after >= before
 
     chosen = (weights, penalties) if adopted else (start, dict(DEFAULT_PENALTIES))
-    final = evaluate(rows, rates, *chosen)
-    ordered = sorted(range(len(rows)), key=lambda i: final[i]["total"])
-    deciles = []
-    for d in range(10):
-        part = ordered[len(ordered) * d // 10:len(ordered) * (d + 1) // 10]
-        if part:
-            deciles.append({o: fmean(rows[i].label[o] for i in part) for o in OUTCOMES} | {
-                "n": len(part), "low": final[part[0]]["total"], "high": final[part[-1]]["total"]})
     return {
         "adopted": adopted, "weights": chosen[0], "penalties": chosen[1],
         "fitted_weights": weights, "fitted_penalties": penalties,
-        "valid_auc_before": before, "valid_auc_after": after, "deciles": deciles,
+        "valid_auc_before": before, "valid_auc_after": after,
+        "deciles_before": _deciles(valid, rates, start, DEFAULT_PENALTIES),
+        "deciles_after": _deciles(valid, rates, weights, penalties),
         "rows": len(rows), "train": len(train), "valid": len(valid),
         "no_price": sum(r.stock.market_cap is None for r in rows),
         "rates_by_outcome": {o: fmean(r.label[o] for r in rows) for o in OUTCOMES},
@@ -190,11 +197,13 @@ def report(result: dict, notes: dict[str, int] | None = None) -> str:
         "", "## 결과 종류별", "", "| 결과 | 발생률 | 확인 기간 AUC |", "|---|---|---|",
         *(f"| {o} | {result['rates_by_outcome'][o]:.1%} | {fmt(result['auc_by_outcome'][o])} |"
           for o in OUTCOMES),
-        "", "## 점수 10분위 (1이 가장 낮은 점수)", "",
-        "| 분위 | 점수 | 행 | " + " | ".join(OUTCOMES) + " |", "|---" * 7 + "|",
-        *(f"| {i} | {d['low']:.0f}~{d['high']:.0f} | {d['n']} | "
-          + " | ".join(f"{d[o]:.1%}" for o in OUTCOMES) + " |"
-          for i, d in enumerate(result["deciles"], 1)),
+        *(line for title, key in (("시작값", "deciles_before"), ("조정값", "deciles_after"))
+          for line in (
+              "", f"## 확인 기간 10분위: {title} (1이 가장 낮은 점수)", "",
+              "| 분위 | 점수 | 행 | " + " | ".join(OUTCOMES) + " |", "|---" * 7 + "|",
+              *(f"| {i} | {d['low']:.0f}~{d['high']:.0f} | {d['n']} | "
+                + " | ".join(f"{d[o]:.1%}" for o in OUTCOMES) + " |"
+                for i, d in enumerate(result[key], 1)))),
         "", "## 값", "", "| 항목 | 시작 | 조정 |", "|---|---|---|",
         *(f"| {k} | {v:.0f} | {asdict(result['fitted_weights'])[k]:.0f} |"
           for k, v in asdict(Weights()).items()),
@@ -212,7 +221,8 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
     years = [*TRAIN_YEARS, *VALID_YEARS]
     gone = delistings(requests.Session(), date(years[0], 1, 1), today)
     companies = {s.code: (s.name, s.market) for s in parse_master(download_master(DATA))
-                 if s.code.endswith("0") and s.kind not in EXCLUDED_KINDS and "스팩" not in s.name}
+                 if s.code.endswith("0") and not is_fund(s) and "스팩" not in s.name}
+    listed = set(companies)
     delisted_at = {}
     for code, day, reason, market in gone:
         companies.setdefault(code, (code, market))
@@ -222,10 +232,13 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
     for code, day in managed_designations(dart, date(years[0] + 1, 1, 1), today):
         managed_at.setdefault(code, []).append(day)
 
-    delisted_codes = {g[0] for g in gone}
+    # 지금도 상장돼 있으면(이전 상장 등) 주가를 받는다
+    delisted_codes = {g[0] for g in gone} - listed
     corp_codes = dart.corp_codes()
     rows, notes = [], dict.fromkeys(("DART 고유번호 없음", "수집 실패 종목", "탈락 또는 평가 불가 행",
-                                     "2년 관측이 안 끝난 행", "주가 조회 실패"), 0)
+                                     "결과를 알 수 없는 행", "주가 조회 실패",
+                                     "보고서가 없거나 정정 접수로 빠진 사업연도"), 0)
+    unavailable = 0
     price_failures = 0
     for n, (code, (name, market)) in enumerate(sorted(companies.items()), 1):
         if n % 100 == 0:
@@ -237,9 +250,13 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
             history = company_rows(dart, code, name, market, corp_codes[code], years)
         except DartLimitError:
             raise
+        except DartUnavailableError:
+            unavailable += 1
+            continue
         except (DartError, KeyError, ValueError):
             notes["수집 실패 종목"] += 1
             continue
+        notes["보고서가 없거나 정정 접수로 빠진 사업연도"] += len(years) - len(history)
         for r in history:
             if disqualify(r.fin, market):
                 notes["탈락 또는 평가 불가 행"] += 1
@@ -261,9 +278,11 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
                     cap = int(prices[0][1] * r.fin.issued_shares)
             got = label(filed, delisted_at.get(code, []), managed_at.get(code, []), drop, today)
             if got is None:
-                notes["2년 관측이 안 끝난 행"] += 1
+                notes["결과를 알 수 없는 행"] += 1
                 continue
             rows.append(replace(r, stock=replace(r.stock, market_cap=cap), label=got))
+    if unavailable:
+        raise DartUnavailableError(f"{unavailable}개 회사를 일시 장애로 수집하지 못했습니다. 다시 실행하세요")
     return rows, notes
 
 

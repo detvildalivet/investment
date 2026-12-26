@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from investment.models import Financials, YearData
-from investment.rules import DEFAULT_PENALTIES, disqualify, warning_signals
+from investment.rules import DEFAULT_PENALTIES, describe_signal, disqualify, warning_signals
 
 AS_OF = date(2026, 12, 26)
 EOK = 100_000_000
@@ -106,3 +106,19 @@ def test_every_signal_has_default_penalty():
         "op_loss_3y", "profit_negative_cfo", "going_concern", "current_ratio_low", "rights_issues",
         "owner_changes", "receivables_up", "cogs_high", "q4_spike"}
     assert set(DEFAULT_PENALTIES.values()) == {50}
+
+
+@pytest.mark.parametrize("changes", [
+    {"equity": -EOK, "equity_controlling": 600 * EOK},
+    {"equity_controlling": -EOK, "capital_stock": 0}])
+def test_any_non_positive_equity_excluded(changes):
+    assert disqualify(fin(changes), "KOSPI")[0] == "excluded"
+
+
+def test_reasons_carry_figures():
+    _, reasons = disqualify(fin({"equity_controlling": 40 * EOK}), "KOSPI")
+    assert "60.0%" in reasons[0]
+    assert "49%" not in describe_signal("cogs_high", GOOD)
+    assert "95.0%" in describe_signal("cogs_high", fin({"cogs": 760 * EOK}))
+    for signal in DEFAULT_PENALTIES:
+        assert describe_signal(signal, GOOD) != signal

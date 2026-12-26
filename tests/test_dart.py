@@ -4,7 +4,7 @@ import zipfile
 import pytest
 import requests
 
-from investment.dart import Dart, DartError, DartLimitError
+from investment.dart import Dart, DartError, DartLimitError, DartUnavailableError
 
 KEY = "SECRETKEY123"
 
@@ -76,8 +76,8 @@ def test_other_status_raises(tmp_path):
 
 
 def test_key_not_in_cache_or_error(tmp_path):
-    boom = requests.ConnectionError(f"failed url ...?crtfc_key={KEY}")
-    d, _ = dart(tmp_path, ok([{"a": "1"}]), boom)
+    boom = [requests.ConnectionError(f"failed url ...?crtfc_key={KEY}")] * 3
+    d, _ = dart(tmp_path, ok([{"a": "1"}]), *boom)
     d.get("x", corp_code="1")
     with pytest.raises(DartError) as e:
         d.get("x", corp_code="2")
@@ -112,3 +112,19 @@ def test_no_data_for_old_business_year_never_expires(tmp_path):
     d.db.execute("update cache set at = at - 30*86400")
     assert d.get("x", bsns_year=2016) == []
     assert len(s.calls) == 1
+
+
+@pytest.mark.parametrize("first", [requests.ConnectionError("x"),
+                                   Resp({"status": "800", "message": "점검"}),
+                                   Resp({"status": "900", "message": "오류"})])
+def test_transient_failure_is_retried(tmp_path, first):
+    d, s = dart(tmp_path, first, ok([{"a": "1"}]))
+    assert d.get("x") == [{"a": "1"}]
+    assert len(s.calls) == 2
+
+
+def test_persistent_outage_raises_unavailable(tmp_path):
+    d, s = dart(tmp_path, *[requests.ConnectionError("x")] * 3)
+    with pytest.raises(DartUnavailableError):
+        d.get("x")
+    assert len(s.calls) == 3

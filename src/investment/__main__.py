@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .dart import DartError
-from .pipeline import LIMIT_REASON, score_universe
+from .pipeline import LIMIT_REASON, is_complete, score_universe
 from .rates import RateError
 
 REQUIRED = ("DART_API_KEY", "ECOS_API_KEY")
@@ -40,19 +40,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{i:>4}  {r.score:>4}  {r.code}  {r.name}  {', '.join(r.reasons)}")
     excluded = sum(r.status == "excluded" for r in results)
     print(f"\n채점 {len(scored)} / 탈락 {excluded} / 평가 불가 {len(results) - len(scored) - excluded}")
-    pending = sum(LIMIT_REASON in r.reasons for r in results)
-    if pending:
-        print(f"순위가 불완전합니다. DART 일일 한도로 {pending}개를 수집하지 못했습니다. 내일 다시 실행하세요.")
+    if not is_complete(results):
+        limit = any(LIMIT_REASON in r.reasons for r in results)
+        print("순위가 불완전합니다. 수집하지 못한 종목이 있습니다. "
+              + ("DART 일일 한도이니 내일 다시 실행하세요." if limit else "잠시 뒤 다시 실행하세요."))
 
     DATA.mkdir(exist_ok=True)
     path = DATA / f"scores_{results[0].as_of}.csv"
     areas = sorted({name for r in results for name in r.areas})
     with path.open("w", newline="", encoding="utf-8-sig") as f:
         out = csv.writer(f)
-        out.writerow(["code", "name", "score", "status", "reasons", *areas, "as_of"])
+        metrics = sorted({name for r in results for name in r.metrics})
+        out.writerow(["code", "name", "score", "status", "reasons", *areas, *metrics,
+                      "fiscal_year", "filed_on", "as_of"])
         for r in results:
             out.writerow([r.code, r.name, r.score, r.status, "; ".join(r.reasons),
-                          *(r.areas.get(a) for a in areas), r.as_of])
+                          *(r.areas.get(a) for a in areas), *(r.metrics.get(m) for m in metrics),
+                          r.fiscal_year, r.filed_on, r.as_of])
     print(f"저장: {path}")
     return 0
 
