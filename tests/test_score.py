@@ -1,0 +1,99 @@
+from dataclasses import replace
+from datetime import date
+
+import pytest
+
+from investment.models import Candidate, Financials, Stock, YearData
+from investment.score import (f_score, percentiles, roe_series, roe_expected, score, srim_points,
+                              srim_value, z_score)
+
+AS_OF = date(2026, 12, 26)
+Y = YearData(2025, assets=1000, liabilities=500, equity=500, equity_controlling=500,
+             capital_stock=100, current_assets=400, current_liabilities=200,
+             noncurrent_liabilities=300, retained_earnings=300, receivables=100, revenue=800,
+             cogs=500, operating_income=100, interest_expense=10, pretax_income_continuing=90,
+             net_income_controlling=50, operating_cash_flow=60)
+
+
+def fin(*net_incomes, **changes):
+    """[0]이 최신. 지배자본은 4개년 모두 1000."""
+    years = [replace(Y, year=2025 - i, equity_controlling=1000, equity=1000, net_income_controlling=n)
+             for i, n in enumerate([*net_incomes, 0][:4])]
+    return Financials("c", years, audit_opinion="적정의견", **changes)
+
+
+def test_z_score():
+    y = replace(Y, current_assets=400, current_liabilities=200, retained_earnings=300,
+                operating_income=100, equity=500, liabilities=500)
+    assert z_score(y) == pytest.approx(6.56 * .2 + 3.26 * .3 + 6.72 * .1 + 1.05)
+    assert z_score(replace(y, retained_earnings=None)) is None
+
+
+def test_f_score_counts_improvements():
+    prev = replace(Y, year=2024, net_income_controlling=30, noncurrent_liabilities=400,
+                   current_assets=300, cogs=600, revenue=700)
+    assert f_score(Financials("c", [Y, prev])) == 9
+    issued = Financials("c", [Y, prev], rights_issue_dates=[date(2025, 5, 1)])
+    assert f_score(issued) == 8
+    assert f_score(Financials("c", [YearData(2025)])) == 0
+
+
+def test_roe_trend_uses_latest():
+    assert roe_expected(roe_series(fin(150, 100, 50))) == pytest.approx(0.15)
+
+
+def test_roe_mixed_uses_weighted():
+    assert roe_expected(roe_series(fin(100, 150, 50))) == pytest.approx((3 * .1 + 2 * .15 + .05) / 6)
+
+
+def test_srim_value():
+    assert srim_value(fin(150, 150, 150), rate=0.10) == pytest.approx(1000 + 50 * 0.8 / 0.30)
+    assert srim_value(Financials("c", [YearData(2025)]), rate=0.1) is None
+
+
+@pytest.mark.parametrize("cap,value,points", [
+    (50, 100, 1), (100, 100, 1), (150, 100, .5), (200, 100, 0), (10, -5, 0), (10, None, 0)])
+def test_srim_points(cap, value, points):
+    assert srim_points(cap, value) == pytest.approx(points)
+
+
+def test_percentiles_none_is_worst():
+    p = percentiles({"a": 1.0, "b": 2.0, "c": None}, higher_is_better=True)
+    assert p == {"a": 0.5, "b": 1.0, "c": 0.0}
+    assert percentiles({"a": 1.0, "b": 2.0}, higher_is_better=False) == {"a": 1.0, "b": 0.5}
+
+
+def test_single_member_group():
+    assert percentiles({"a": 5.0}, True) == {"a": 1.0}
+
+
+def candidate(code, f, sector="26", market="KOSPI", cap=10**11):
+    return Candidate(Stock(code, code, market, 1000, cap, False, False, False, "0"), sector, f, 0)
+
+
+def test_zero_interest_and_zero_revenue_do_not_divide_by_zero():
+    f = Financials("c", [replace(Y, interest_expense=0, revenue=0, current_liabilities=0, assets=0,
+                                 equity=0, equity_controlling=0, liabilities=0, operating_income=0)],
+                   issued_shares=0)
+    [r] = score([candidate("1", f)], rate=0.1, as_of=AS_OF)
+    assert 0 <= r.score <= 1000
+
+
+def test_penalty_capped_at_300():
+    f = fin(150, 150, 150, going_concern=True)
+    penalties = {"going_concern": 5000}
+    [r] = score([candidate("1", f)], rate=0.1, as_of=AS_OF, penalties=penalties)
+    [clean] = score([candidate("1", replace(f, going_concern=False))], rate=0.1, as_of=AS_OF)
+    assert clean.score - r.score == 300
+    assert "going_concern" in r.reasons
+
+
+def test_results_sorted_and_areas_sum():
+    good = candidate("good", fin(150, 150, 150))
+    bad = candidate("bad", replace(fin(-10, -10, -10), going_concern=True), cap=10**13)
+    results = score([bad, good], rate=0.1, as_of=AS_OF)
+    assert [r.code for r in results] == ["good", "bad"]
+    for r in results:
+        assert 0 <= r.score <= 1000 and r.status == "scored"
+        assert set(r.areas) == {"safety_z", "safety_ratios", "profit_f", "profit_stability",
+                                "price_srim", "price_multiples"}

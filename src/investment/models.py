@@ -63,3 +63,11 @@ class Result:
     reasons: list[str]
     areas: dict[str, float]
     as_of: date
+
+
+@dataclass(frozen=True)
+class Candidate:
+    stock: Stock
+    sector: str
+    fin: Financials
+    preferred_cap: int
