@@ -139,3 +139,27 @@ def test_rows_without_price_are_not_penalized_for_it():
     scored = calibrate.evaluate(rows, {2016: 0.1}, Weights(), DEFAULT_PENALTIES)
     assert scored[1]["total"] == pytest.approx(scored[0]["total"], abs=1)
     assert scored[1]["areas"]["price_srim"] is None
+
+
+def test_historical_cap_uses_current_shares_with_adjusted_price(monkeypatch):
+    class NH:
+        def daily_prices(self, code, start, end):
+            return [(start, 100.0), (start.replace(year=start.year + 2), 90.0)]
+
+    class Dart:
+        def corp_codes(self):
+            return {"000010": "c"}
+
+    def history(*a):
+        return [calibrate.Row(Stock("000010", "가", "KOSPI", None, None, False, False, False, "0"), "26",
+                              Financials("c", [YearData(y)], filed_on=date(y + 1, 3, 30), issued_shares=n), None)
+                for y, n in ((2016, 10), (2017, 500))]  # 1:50 분할
+
+    monkeypatch.setattr(calibrate, "delistings", lambda *a: [])
+    monkeypatch.setattr(calibrate, "download_master", lambda d: b"")
+    monkeypatch.setattr(calibrate, "parse_master", lambda b: [Stock("000010", "가", "KOSPI", 1, 1, False, False, False, "0")])
+    monkeypatch.setattr(calibrate, "managed_designations", lambda *a: [])
+    monkeypatch.setattr(calibrate, "company_rows", history)
+    monkeypatch.setattr(calibrate, "disqualify", lambda *a: None)
+    rows, _ = calibrate.collect(Dart(), NH(), TODAY)
+    assert [r.stock.market_cap for r in rows] == [50000, 50000]

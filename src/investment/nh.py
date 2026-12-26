@@ -21,21 +21,14 @@ class NHError(Exception):
     pass
 
 
-def adjust(bars: list[dict]) -> list[tuple[date, float]]:
-    """분할·병합·권리락을 반영한 종가 흐름(오름차순). 비율만 의미가 있다.
+def closes(bars: list[dict]) -> list[tuple[date, float]]:
+    """날짜 오름차순 종가. NH 종가는 분할 등이 이미 반영된 값이라 그대로 쓴다.
 
-    거래소 기준가(stck_sdpr)는 그날의 조정된 전일 종가이므로 종가/기준가가 실제 일간 수익률이다.
+    기준가(stck_sdpr)는 거래정지일에 1999999 같은 값이 와서 보정에 쓰면 안 된다(2026-12-26 실측).
     """
-    out, previous, level = [], None, None
-    for b in sorted(bars, key=lambda b: b["bsop_date"]):
-        close = float(b.get("stck_prpr") or 0)
-        if close <= 0:
-            continue
-        base = float(b.get("stck_sdpr") or 0) or previous
-        level = close if level is None else level * close / base
-        previous = close
-        out.append((datetime.strptime(b["bsop_date"], "%Y%m%d").date(), level))
-    return out
+    return [(datetime.strptime(b["bsop_date"], "%Y%m%d").date(), float(b["stck_prpr"]))
+            for b in sorted(bars, key=lambda b: b["bsop_date"])
+            if float(b.get("stck_prpr") or 0) > 0]
 
 
 class NH:
@@ -53,7 +46,7 @@ class NH:
         if bars is None:
             bars = self._fetch(code, start, end)
             self._save(key, bars)
-        return adjust(bars)
+        return closes(bars)
 
     def _fetch(self, code: str, start: date, end: date) -> list[dict]:
         body = {"Input_0": {"market_cd": "KRX", "iem_cd": code, "gubun": "1", "view_main_yn": "Y",

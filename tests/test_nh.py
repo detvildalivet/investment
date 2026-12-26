@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 import requests
 
-from investment.nh import ALLOWED, NH, NHError, adjust
+from investment.nh import ALLOWED, NH, NHError, closes
 
 KEY, SECRET = "APPKEYVALUE", "APPSECRETVALUE"
 
@@ -60,16 +60,10 @@ def test_token_cached_across_instances(tmp_path):
     assert sum(u.endswith("/oauth2/token") for u, *_ in s.calls + s2.calls) == 1
 
 
-def test_split_is_adjusted_with_base_price():
-    # 1:5 분할: 기준가가 200으로 바뀐다
-    got = adjust([bar("20260105", 210, 200), bar("20260102", 1000, 990)])
-    assert [d for d, _ in got] == [date(2026, 1, 2), date(2026, 1, 5)]
-    assert got[1][1] / got[0][1] == pytest.approx(1.05)
-
-
-def test_missing_base_price_uses_previous_close():
-    got = adjust([bar("20260102", 100, 0), bar("20260105", 90, 0)])
-    assert got[1][1] / got[0][1] == pytest.approx(0.9)
+def test_closes_are_used_as_is_ignoring_base_price():
+    # NH 종가는 이미 분할 보정값이고, 거래정지일 기준가는 1999999 같은 가짜 값이다(2018 삼성전자 실측)
+    got = closes([bar("20180503", 53000, 53000), bar("20180502", 53000, 1999999), bar("20180430", 0, 0)])
+    assert got == [(date(2018, 5, 2), 53000.0), (date(2018, 5, 3), 53000.0)]
 
 
 def test_follows_continuation_and_stops_on_repeated_key(tmp_path):

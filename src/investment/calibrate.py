@@ -211,7 +211,8 @@ def report(result: dict, notes: dict[str, int] | None = None) -> str:
         "", "## 한계", "",
         "- 가격 영역은 상장이 유지된 종목의 주가로만 검증했다(생존 종목 편향).",
         "- 정정 공시가 있으면 DART는 정정본을 주므로 일부 행에 접수 이후 정보가 섞일 수 있다.",
-        "- 과거 시가총액은 접수 다음 거래일 종가 × 발행주식 수이며 우선주는 뺐다.",
+        "- 과거 시가총액은 접수 다음 거래일 보정 종가 × 최신 보고서의 발행주식 수(우선주 포함)인 근사값이다. "
+        "그 뒤 유상증자를 한 회사는 과거 시총이 실제보다 크게 잡힌다.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -257,6 +258,9 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
             notes["수집 실패 종목"] += 1
             continue
         notes["보고서가 없거나 정정 접수로 빠진 사업연도"] += len(years) - len(history)
+        # 주가가 분할 보정값이라 주식 수도 최신 기준을 써야 당시 시총이 맞는다
+        shares = next((r.fin.issued_shares for r in sorted(history, key=lambda r: -r.fin.years[0].year)
+                       if r.fin.issued_shares), None)
         for r in history:
             if disqualify(r.fin, market):
                 notes["탈락 또는 평가 불가 행"] += 1
@@ -274,8 +278,8 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
                     if price_failures >= 20:  # 키 오류 등은 조용히 넘기지 않는다
                         raise
                 drop = price_drop(prices, filed)
-                if prices and r.fin.issued_shares:
-                    cap = int(prices[0][1] * r.fin.issued_shares)
+                if prices and shares:
+                    cap = int(prices[0][1] * shares)
             got = label(filed, delisted_at.get(code, []), managed_at.get(code, []), drop, today)
             if got is None:
                 notes["결과를 알 수 없는 행"] += 1
