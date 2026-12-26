@@ -211,7 +211,7 @@ def report(result: dict, notes: dict[str, int] | None = None) -> str:
         "", "## 한계", "",
         "- 가격 영역은 상장이 유지된 종목의 주가로만 검증했다(생존 종목 편향).",
         "- 정정 공시가 있으면 DART는 정정본을 주므로 일부 행에 접수 이후 정보가 섞일 수 있다.",
-        "- 과거 시가총액은 접수 다음 거래일 보정 종가 × 최신 보고서의 발행주식 수(우선주 포함)인 근사값이다. "
+        "- 과거 시가총액은 접수 다음 거래일 보정 종가 × 현재 보통주 상장주식 수인 근사값이다(우선주 제외). "
         "그 뒤 유상증자를 한 회사는 과거 시총이 실제보다 크게 잡힌다.",
     ]
     return "\n".join(lines) + "\n"
@@ -221,8 +221,11 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
     """전 종목의 과거 행을 모은다. 응답은 캐시되므로 중단 후 다시 실행하면 이어간다."""
     years = [*TRAIN_YEARS, *VALID_YEARS]
     gone = delistings(requests.Session(), date(years[0], 1, 1), today)
-    companies = {s.code: (s.name, s.market) for s in parse_master(download_master(DATA))
+    master = parse_master(download_master(DATA))
+    companies = {s.code: (s.name, s.market) for s in master
                  if s.code.endswith("0") and not is_fund(s) and "스팩" not in s.name}
+    # NH 종가는 오늘 기준 보정값이라 주식 수도 오늘 것(마스터 시총 / 전일 종가, 보통주)을 써야 한다
+    listed_shares = {s.code: s.market_cap / s.prev_close for s in master if s.market_cap and s.prev_close}
     listed = set(companies)
     delisted_at = {}
     for code, day, reason, market in gone:
@@ -258,9 +261,7 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
             notes["수집 실패 종목"] += 1
             continue
         notes["보고서가 없거나 정정 접수로 빠진 사업연도"] += len(years) - len(history)
-        # 주가가 분할 보정값이라 주식 수도 최신 기준을 써야 당시 시총이 맞는다
-        shares = next((r.fin.issued_shares for r in sorted(history, key=lambda r: -r.fin.years[0].year)
-                       if r.fin.issued_shares), None)
+        shares = listed_shares.get(code)
         for r in history:
             if disqualify(r.fin, market):
                 notes["탈락 또는 평가 불가 행"] += 1

@@ -153,7 +153,7 @@ def test_historical_cap_uses_current_shares_with_adjusted_price(monkeypatch):
     def history(*a):
         return [calibrate.Row(Stock("000010", "가", "KOSPI", None, None, False, False, False, "0"), "26",
                               Financials("c", [YearData(y)], filed_on=date(y + 1, 3, 30), issued_shares=n), None)
-                for y, n in ((2016, 10), (2017, 500))]  # 1:50 분할
+                for y, n in ((2016, 10), (2017, 10))]  # 마지막 보고서 뒤에 1:50 분할
 
     monkeypatch.setattr(calibrate, "delistings", lambda *a: [])
     monkeypatch.setattr(calibrate, "download_master", lambda d: b"")
