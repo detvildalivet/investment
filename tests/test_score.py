@@ -38,12 +38,37 @@ def test_f_score_counts_improvements():
     assert f_score(Financials("c", [YearData(2025)])) == 0
 
 
-def test_roe_trend_uses_latest():
-    assert roe_expected(roe_series(fin(150, 100, 50))) == pytest.approx(0.15)
+def test_roe_weights_recent_years_more_even_in_a_trend():
+    assert roe_expected(roe_series(fin(150, 100, 50))) == pytest.approx((3 * .15 + 2 * .1 + .05) / 6)
 
 
-def test_roe_mixed_uses_weighted():
-    assert roe_expected(roe_series(fin(100, 150, 50))) == pytest.approx((3 * .1 + 2 * .15 + .05) / 6)
+def test_roe_uses_up_to_seven_years():
+    y = replace(Y, equity_controlling=1000, equity=1000)
+    f = Financials("c", [replace(y, year=2025 - i, net_income_controlling=10 * (i + 1)) for i in range(9)])
+    assert roe_series(f) == pytest.approx([.01, .02, .03, .04, .05, .06, .07])
+    assert roe_expected(roe_series(f)) == pytest.approx(sum((8 - i) * i / 100 for i in range(1, 8)) / 28)
+
+
+def test_new_money_counts_at_face_without_excess_return_or_loss():
+    for net in (150, 50):  # 할인율 10%보다 높거나 낮아도
+        f = fin(net, net, net)
+        raised = replace(f, latest=replace(Y, year=2026, equity=3000, equity_controlling=3000,
+                                           retained_earnings=300))
+        assert srim_value(raised, 0.1) - srim_value(f, 0.1) == pytest.approx(2000)
+
+
+def test_retained_profit_growth_earns_the_same_excess_return():
+    f = fin(150, 150, 150)
+    grown = replace(f, latest=replace(Y, year=2026, equity=2000, equity_controlling=2000,
+                                      retained_earnings=1300))
+    assert srim_value(grown, 0.1) == pytest.approx(2 * srim_value(f, 0.1))
+
+
+def test_money_raised_during_last_fiscal_year_is_also_new():
+    f = fin(150, 150, 150)
+    years = [replace(f.years[0], equity=3000, equity_controlling=3000), *f.years[1:]]
+    value = srim_value(replace(f, years=years), 0.1)
+    assert value == pytest.approx(3000 + 1000 * (roe_expected(roe_series(replace(f, years=years))) - .1) * .8 / .3)
 
 
 def test_srim_value():
@@ -112,4 +137,4 @@ def test_latest_balance_used_for_ratios_and_book_value():
     item = Candidate(Stock("000010", "가", "KOSPI", 1, 1000, False, False, False, "0"), "26", later, 0)
     got = score([item], 0.1, AS_OF)[0].metrics
     assert got["debt"] == 2.0 and got["pbr"] == 0.5
-    assert srim_value(later, 0.1) > srim_value(f, 0.1)
+    assert srim_value(later, 0.1) != srim_value(f, 0.1)

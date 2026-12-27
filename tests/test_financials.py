@@ -40,7 +40,7 @@ def test_years_newest_first_and_filed_on():
     d = FakeDart(annual(2025, "CFS", [row("ifrs-full_Assets", ["30", "20", "10"])])
                  | annual(2023, "CFS", [row("ifrs-full_Assets", ["10", "5", "1"])]))
     f = load_financials(d, "c", date(2026, 12, 26))
-    assert [(y.year, y.assets) for y in f.years] == [(2025, 30), (2024, 20), (2023, 10), (2022, 5)]
+    assert [(y.year, y.assets) for y in f.years] == [(2025, 30), (2024, 20), (2023, 10), (2022, 5), (2021, 1)]
     assert f.filed_on == date(2026, 3, 15)
 
 
@@ -196,3 +196,12 @@ def test_incomplete_quarter_balance_is_not_mixed_in():
     d = FakeDart(annual(2025, "CFS", bs("10"))
                  | {(FS, 2026, "11014", "CFS"): [row("ifrs-full_Assets", ["20"], rcept="20261116000001")]})
     assert load_financials(d, "c", date(2026, 12, 26)).current.assets == 10
+
+
+def test_history_reaches_eight_year_ends():
+    def report(year):
+        return annual(year, "CFS", [row("ifrs-full_Assets", [str(year), str(year - 1), str(year - 2)])])
+
+    d = FakeDart(report(2025) | report(2023) | report(2020))
+    f = load_financials(d, "c", date(2026, 12, 26))
+    assert [(y.year, y.assets) for y in f.years] == [(y, y) for y in range(2025, 2017, -1)]

@@ -8,6 +8,7 @@ from .models import Candidate, Financials, Result, YearData
 from .rules import DEFAULT_PENALTIES, MAX_PENALTY, describe_signal, warning_signals
 
 MIN_PEERS = 10
+ROE_YEARS = 7
 
 
 @dataclass(frozen=True)
@@ -61,9 +62,9 @@ def f_score(f: Financials) -> int:
 
 
 def roe_series(f: Financials) -> list[float]:
-    """최신부터 최대 3개년 ROE(지배순이익 / 평균 지배자본)."""
+    """최신부터 최대 7개년 ROE(지배순이익 / 평균 지배자본). 빈 해를 만나면 거기까지."""
     out = []
-    for y, prev in zip(f.years[:3], f.years[1:4]):
+    for y, prev in zip(f.years[:ROE_YEARS], f.years[1:ROE_YEARS + 1]):
         if None in (y.equity_controlling, prev.equity_controlling):
             break
         value = _div(y.net_income_controlling, (y.equity_controlling + prev.equity_controlling) / 2)
@@ -74,14 +75,28 @@ def roe_series(f: Financials) -> list[float]:
 
 
 def roe_expected(roes: list[float]) -> float | None:
+    """최근 해일수록 크게: n개년이면 n, n-1, …, 1."""
     if not roes:
         return None
-    if len(roes) < 3:
-        return roes[0]
-    r0, r1, r2 = roes[:3]
-    if r0 > r1 > r2 or r0 < r1 < r2:
-        return r0
-    return (3 * r0 + 2 * r1 + r2) / 6
+    n = len(roes)
+    return sum((n - i) * r for i, r in enumerate(roes)) / (n * (n + 1) / 2)
+
+
+def new_money(f: Financials) -> int:
+    """최근 사업연도 시작 뒤 늘어난 자본 중 이익잉여금으로 설명되지 않는 금액(증자 등).
+
+    아직 1년을 온전히 일해 보지 않아 과거 ROE를 적용할 근거가 없다.
+    """
+    if len(f.years) < 2:
+        return 0
+    now, before = f.current, f.years[1]
+    if None in (now.equity_controlling, before.equity_controlling):
+        return 0
+    earned = 0
+    if None not in (now.retained_earnings, before.retained_earnings):
+        earned = now.retained_earnings - before.retained_earnings
+    raised = now.equity_controlling - before.equity_controlling - earned
+    return min(max(raised, 0), max(now.equity_controlling, 0))
 
 
 def srim_value(f: Financials, rate: float, w: float = 0.8) -> float | None:
@@ -89,7 +104,8 @@ def srim_value(f: Financials, rate: float, w: float = 0.8) -> float | None:
     if roe is None:
         return None
     book = f.current.equity_controlling
-    return book + book * (roe - rate) * w / (1 + rate - w)
+    # 새 돈은 원금만: 초과수익(손실)은 원래 있던 자본에만 붙인다
+    return book + (book - new_money(f)) * (roe - rate) * w / (1 + rate - w)
 
 
 def srim_points(market_cap: float, value: float | None) -> float:
@@ -134,7 +150,7 @@ def _metrics(c: Candidate) -> dict[str, float | None]:
         "debt": _div(now.liabilities, now.equity),
         "current": _div(now.current_assets, now.current_liabilities),
         "coverage": coverage,
-        "roe_mean": fmean(roes) if roes else None,
+        "roe_mean": roe_expected(roes),
         "roe_std": pstdev(roes) if len(roes) > 1 else None,
         "cash": _div(y.operating_cash_flow, y.operating_income),
         "pbr": _div(cap, now.equity_controlling),

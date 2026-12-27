@@ -144,6 +144,11 @@ def load_financials(dart, corp_code: str, as_of: date) -> Financials:
     older = statements(year - 2, ANNUAL, fs) if year - 2 >= FIRST_YEAR else []
     if older:
         years.append(_year(older, year - 3, "frmtrm_amount"))
+        years.append(_year(older, year - 4, "bfefrmtrm_amount"))
+        # 장기 ROE용. 보고서 하나에 3개년이 있어 한 번만 더 부르면 8개 연말이 된다
+        oldest = statements(year - 5, ANNUAL, fs) if year - 5 >= FIRST_YEAR else []
+        if oldest:
+            years += [_year(oldest, year - 5 - i, c) for i, c in enumerate(columns)]
 
     separate = rows if fs == "OFS" else statements(year, ANNUAL, "OFS")
     q3 = statements(year, Q3, fs)
