@@ -46,4 +46,6 @@ results = score_universe()
 
     uv run pytest
 
+사용 설명서: `docs/사용설명서.md`
+
 설계: `docs/superpowers/specs/2026-12-26-risk-score-design.md`
