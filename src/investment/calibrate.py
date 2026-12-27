@@ -298,7 +298,7 @@ def collect(dart: Dart, nh: NH, today: date) -> tuple[list[Row], dict[str, int]]
 
 
 def main() -> int:
-    keys = ("DART_API_KEY", "ECOS_API_KEY", "NHPLUG_APP_KEY", "NHPLUG_APP_SECRET")
+    keys = ("DART_API_KEY", "NHPLUG_APP_KEY", "NHPLUG_APP_SECRET")
     missing = [k for k in keys if not os.environ.get(k)]
     if missing:
         print(f".env에 키가 필요합니다: {', '.join(missing)}", file=sys.stderr)
@@ -307,7 +307,7 @@ def main() -> int:
     dart = Dart(os.environ["DART_API_KEY"], DATA / "dart.db")
     nh = NH(os.environ["NHPLUG_APP_KEY"], os.environ["NHPLUG_APP_SECRET"], DATA / "nh.db")
     try:
-        rates = {y: bbb_minus_rate(os.environ["ECOS_API_KEY"], date(y + 1, 4, 1))
+        rates = {y: bbb_minus_rate(os.environ.get("ECOS_API_KEY"), date(y + 1, 4, 1))
                  for y in study_years(today)}
         rows, notes = collect(dart, nh, today)
     except DartLimitError:

@@ -30,10 +30,10 @@
 | 키 | 발급처 | 용도 |
 |---|---|---|
 | `DART_API_KEY` | https://opendart.fss.or.kr | 점수 산정, 검증 |
-| `ECOS_API_KEY` | https://ecos.bok.or.kr | 점수 산정, 검증 (금리 조회) |
+| `ECOS_API_KEY` (선택) | https://ecos.bok.or.kr | 금리 조회. 비워 두면 ECOS의 공개 시험용 `sample` 키를 사용합니다 |
 | `NHPLUG_APP_KEY`, `NHPLUG_APP_SECRET` | https://www.nhplug.com | **검증에만** 사용합니다. 점수만 확인하실 경우 비워 두십시오 |
 
-`DART_API_KEY`와 `ECOS_API_KEY`가 모두 있어야 점수 산정이 시작됩니다.
+점수 산정에는 `DART_API_KEY`만 있으면 됩니다. `sample` 키는 한국은행이 제한할 수 있으며, 그 경우 `ECOS 조회 실패`로 실행이 중단됩니다.
 
 **나무증권 앱키 주의:** 이 앱키에는 실제 주문 권한이 있습니다. 본 프로그램은 토큰 발급과 과거 시세 조회만 수행하지만,
 키가 유출되면 타인이 주문을 낼 수 있습니다. 채팅, 이메일, 화면 캡처에 키를 포함하지 마십시오.
@@ -103,7 +103,7 @@
 ## 4. 점수 검증 (선택)
 
 과거 자료를 이용하여, 점수가 낮았던 회사가 실제로 상장폐지·관리종목 지정·주가 반토막을 더 많이 겪었는지 확인합니다.
-네 가지 키가 모두 필요합니다.
+`DART_API_KEY`, `NHPLUG_APP_KEY`, `NHPLUG_APP_SECRET`이 필요합니다.
 
     uv run --env-file .env python -m investment.calibrate
 
@@ -123,7 +123,7 @@ for r in results[:10]:
     print(r.code, r.name, r.score, r.reasons)
 ```
 
-`DART_API_KEY`, `ECOS_API_KEY` 환경변수가 필요합니다. 자동매매에 연결하시기 전에 아래 한계를 먼저 확인하십시오.
+`DART_API_KEY` 환경변수가 필요합니다. 자동매매에 연결하시기 전에 아래 한계를 먼저 확인하십시오.
 
 ## 6. 문제 해결
 

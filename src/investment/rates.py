@@ -3,15 +3,17 @@ from datetime import date, timedelta
 
 import requests
 
-URL = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/100/817Y002/D/{start}/{end}/010320000"
+URL = "https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/10/817Y002/D/{start}/{end}/010320000"
 
 
 class RateError(Exception):
     pass
 
 
-def bbb_minus_rate(api_key: str, as_of: date, session=None) -> float:
-    url = URL.format(key=api_key, start=f"{as_of - timedelta(days=14):%Y%m%d}", end=f"{as_of:%Y%m%d}")
+def bbb_minus_rate(api_key: str | None, as_of: date, session=None) -> float:
+    # 키가 없으면 ECOS 공개 sample 키. 10행까지라 12일(영업일 10일 이하)만 조회해 최신 값이 잘리지 않게 한다
+    url = URL.format(key=api_key or "sample", start=f"{as_of - timedelta(days=12):%Y%m%d}",
+                     end=f"{as_of:%Y%m%d}")
     try:
         r = (session or requests).get(url, timeout=30)
         r.raise_for_status()

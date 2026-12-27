@@ -9,7 +9,7 @@ from .dart import DartError
 from .pipeline import LIMIT_REASON, is_complete, score_universe
 from .rates import RateError
 
-REQUIRED = ("DART_API_KEY", "ECOS_API_KEY")
+REQUIRED = ("DART_API_KEY",)
 DATA = Path("data")
 
 

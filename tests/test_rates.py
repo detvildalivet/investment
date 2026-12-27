@@ -35,7 +35,14 @@ def rows(*pairs):
 def test_uses_latest_and_converts_percent():
     s = Session(rows(("20261223", "10.59"), ("20261224", "10.61"), ("20261222", "9")))
     assert bbb_minus_rate(KEY, date(2026, 12, 26), s) == pytest.approx(0.1061)
-    assert "/817Y002/D/20261212/20261226/010320000" in s.url
+    assert "/1/10/817Y002/D/20261214/20261226/010320000" in s.url  # sample 키는 10행까지
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_public_sample_key_when_no_key(key):
+    s = Session(rows(("20261224", "10")))
+    bbb_minus_rate(key, date(2026, 12, 26), s)
+    assert "/StatisticSearch/sample/" in s.url
 
 
 def test_no_rows_raises():

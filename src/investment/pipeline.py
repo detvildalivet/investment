@@ -24,7 +24,7 @@ def is_complete(results: list[Result]) -> bool:
 
 
 def score_universe(as_of: date | None = None, data_dir: Path = Path("data")) -> list[Result]:
-    """점수순 결과. DART_API_KEY, ECOS_API_KEY 환경변수가 필요하다.
+    """점수순 결과. DART_API_KEY 환경변수가 필요하다(ECOS_API_KEY는 선택).
 
     shortcut: 종목과 시총은 항상 최신 마스터 파일 기준이다. 과거 시점 평가는 calibrate가 맡는다.
     """
@@ -32,7 +32,7 @@ def score_universe(as_of: date | None = None, data_dir: Path = Path("data")) -> 
     data_dir = Path(data_dir)
     dart = Dart(os.environ["DART_API_KEY"], data_dir / "dart.db")
     stocks = parse_master(download_master(data_dir))
-    return run(dart, stocks, bbb_minus_rate(os.environ["ECOS_API_KEY"], as_of), as_of)
+    return run(dart, stocks, bbb_minus_rate(os.environ.get("ECOS_API_KEY"), as_of), as_of)
 
 
 def run(dart, stocks: list[Stock], rate: float, as_of: date) -> list[Result]:
