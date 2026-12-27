@@ -139,4 +139,3 @@ for r in results[:10]:
 
     uv run pytest
 
-설계 문서: `docs/superpowers/specs/2026-12-26-risk-score-design.md`
